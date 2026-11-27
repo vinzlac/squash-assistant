@@ -1,6 +1,6 @@
 # ADR-016 – Prête-noms (`substituteBookers`) en repli du quota titulaire
 
-**Status:** accepted, mais **dormante en pratique** depuis [ADR-029](./ADR-029-source-prete-noms-volontaires-sondage.md) (2026-09-09) : le mécanisme reste implémenté, mais `substituteBookers` doit rester vide sur toutes les règles — les prête-noms viennent des volontaires du sondage (ADR-017)
+**Status:** accepted, mais **dormante en pratique** depuis [ADR-029](./ADR-029-source-prete-noms-volontaires-sondage.md) (2026-09-09) : le mécanisme reste implémenté, mais `substituteBookers` doit rester vide sur toutes les règles — les prête-noms viennent des volontaires du sondage (ADR-017). **Réactivée le 2026-11-27** (amendement d'ADR-029) : `substituteBookers` peut être rempli avec des prête-noms à accord permanent, choisis parmi les membres de tous les groupes du compte.
 **Date:** 2026-07-26
 
 ## Contexte

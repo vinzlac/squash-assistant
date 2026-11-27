@@ -11,6 +11,7 @@ import { cancelJobRun, createJobRun, findActiveJobRunForDate, getJobRunById, lis
 import { extractRuleParamsFromDescription } from "../llm/ruleParamsExtraction.js";
 import { deleteMessage, getResponses } from "../mcp/huddleBot.js";
 import { listGroupMembers, listMyFavorites } from "../mcp/resaSquash.js";
+import { listAccountGroupMembers } from "../mcp/accountMembers.js";
 import { playerAdminLabel } from "@squash-assistant/db/playerLabel";
 import type { McpConnection } from "../mcp/client.js";
 import { simulateScenario } from "../planning/simulateScenario.js";
@@ -47,6 +48,7 @@ const JOB_CANCEL_POLL_ROUTE = /^\/rules\/([^/]+)\/jobs\/([^/]+)\/cancel-poll$/;
 const JOB_EDIT_ROUTE = /^\/rules\/([^/]+)\/jobs\/([^/]+)\/edit$/;
 const GROUP_MEMBERS_ROUTE = /^\/rules\/([^/]+)\/group-members$/;
 const FAVORITES_ROUTE = "/favorites";
+const LENDER_CANDIDATES_ROUTE = "/lender-candidates";
 const GENERATE_RULE_PARAMS_ROUTE = /^\/rules\/generate-params$/;
 const SCENARIO_SIMULATE_ROUTE = /^\/rules\/([^/]+)\/scenarios\/([^/]+)\/simulate$/;
 const SCHEDULER_RELOAD_ROUTE = "/scheduler/reload";
@@ -201,6 +203,11 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse, deps: Ht
     return;
   }
 
+  if (req.method === "GET" && url.pathname === LENDER_CANDIDATES_ROUTE) {
+    await handleLenderCandidates(res, deps);
+    return;
+  }
+
   const generateParamsMatch = req.method === "POST" ? GENERATE_RULE_PARAMS_ROUTE.exec(url.pathname) : null;
   if (generateParamsMatch) {
     await handleGenerateRuleParams(req, res);
@@ -273,6 +280,24 @@ export async function handleFavorites(res: ServerResponse, deps: HttpServerDeps)
     const names: Record<string, string> = {};
     for (const f of favorites) {
       names[f.userId] = playerAdminLabel(f) || f.userId;
+    }
+    sendJson(res, 200, { names });
+  } catch (err) {
+    sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/**
+ * Vivier des prête-noms fixes d'une règle (userId → « Pseudo (Prénom NOM) ») : membres de tous
+ * les groupes resa-squash du compte, pas seulement celui de la règle (ADR-029 amendé, 2026-11-27).
+ */
+export async function handleLenderCandidates(res: ServerResponse, deps: HttpServerDeps): Promise<void> {
+  try {
+    const members = await listAccountGroupMembers(deps.resaSquash.client);
+    const names: Record<string, string> = {};
+    for (const m of members) {
+      names[m.user_id] =
+        playerAdminLabel({ nickname: m.nickname, firstName: m.first_name, lastName: m.last_name }) || m.user_id;
     }
     sendJson(res, 200, { names });
   } catch (err) {

@@ -43,6 +43,7 @@ vi.mock("../../mcp/resaSquash.js", () => ({
   cancelReservation: vi.fn(async () => {}),
   listGroupMembers: vi.fn(async () => ({ members: [] })),
   listMyFavorites: vi.fn(async () => ({ favorites: [] })),
+  listMyGroups: vi.fn(async () => ({ groups: [] })),
   lookupPlayerByPhone: vi.fn(async () => ({ found: false })),
 }));
 
@@ -93,7 +94,7 @@ const {
   resolveAnnounceNotifyJid,
   buildVoteBookingSynthesis,
   buildBookingConfirmationMessage,
-  completeNamesFromFavorites,
+  completeNamesOutsideGroup,
   fetchGroupMemberDirectory,
   reserveAllForReal,
   resolveLiveJokerBookerId,
@@ -104,7 +105,7 @@ const { countUnbookedConfirmedPlayers } = await import("../unbookedPlayers.js");
 const { sendMessage } = await import("../../mcp/huddleBot.js");
 const { sendTelegramMessage } = await import("../../telegram/telegram.js");
 const { getBookingRuleById } = await import("../../bookingRules.js");
-const { listGroupMembers, listMyFavorites, reserveSlot, cancelReservation } = await import(
+const { listGroupMembers, listMyFavorites, listMyGroups, reserveSlot, cancelReservation } = await import(
   "../../mcp/resaSquash.js"
 );
 const { McpToolError } = await import("../../mcp/client.js");
@@ -712,7 +713,7 @@ describe("fetchGroupMemberDirectory — noms pour les messages", () => {
   });
 });
 
-describe("completeNamesFromFavorites", () => {
+describe("completeNamesOutsideGroup", () => {
   it("complète le nom d'un joueur hors groupe (joker) via les favoris", async () => {
     vi.mocked(listMyFavorites).mockResolvedValueOnce({
       favorites: [
@@ -721,7 +722,7 @@ describe("completeNamesFromFavorites", () => {
       ],
     } as never);
 
-    const names = await completeNamesFromFavorites({ client: {} } as never, { martin: "Martin" }, [
+    const names = await completeNamesOutsideGroup({ client: {} } as never, { martin: "Martin" }, [
       "martin",
       "joshua",
       "paul",
@@ -734,7 +735,7 @@ describe("completeNamesFromFavorites", () => {
   it("n'appelle pas list_my_favorites quand tous les joueurs cités sont déjà connus", async () => {
     vi.mocked(listMyFavorites).mockClear();
 
-    const names = await completeNamesFromFavorites({ client: {} } as never, { martin: "Martin Merlot" }, [
+    const names = await completeNamesOutsideGroup({ client: {} } as never, { martin: "Martin Merlot" }, [
       "martin",
       null,
     ]);
@@ -746,9 +747,32 @@ describe("completeNamesFromFavorites", () => {
   it("laisse l'annuaire inchangé si les favoris sont indisponibles (best-effort)", async () => {
     vi.mocked(listMyFavorites).mockRejectedValueOnce(new Error("resa-squash KO"));
 
-    const names = await completeNamesFromFavorites({ client: {} } as never, { martin: "Martin Merlot" }, ["joshua"]);
+    const names = await completeNamesOutsideGroup({ client: {} } as never, { martin: "Martin Merlot" }, ["joshua"]);
 
     expect(names).toEqual({ martin: "Martin Merlot" });
+  });
+
+  it("ne lit pas les autres groupes quand les favoris suffisent", async () => {
+    vi.mocked(listMyGroups).mockClear();
+    vi.mocked(listMyFavorites).mockResolvedValueOnce({
+      favorites: [{ userId: "joshua", firstName: "Joshua", lastName: "Kupfer" }],
+    } as never);
+
+    await completeNamesOutsideGroup({ client: {} } as never, {}, ["joshua"]);
+
+    expect(listMyGroups).not.toHaveBeenCalled();
+  });
+
+  it("complète un prête-nom venu d'un autre groupe du compte, absent des favoris", async () => {
+    vi.mocked(listMyFavorites).mockResolvedValueOnce({ favorites: [] } as never);
+    vi.mocked(listMyGroups).mockResolvedValueOnce({ groups: [{ groupId: "samedi" }] } as never);
+    vi.mocked(listGroupMembers).mockResolvedValueOnce({
+      members: [{ user_id: "hugo", first_name: "Hugo", last_name: "Mercier" }],
+    } as never);
+
+    const names = await completeNamesOutsideGroup({ client: {} } as never, { martin: "Martin" }, ["martin", "hugo"]);
+
+    expect(names).toEqual({ martin: "Martin", hugo: "Hugo" });
   });
 });
 

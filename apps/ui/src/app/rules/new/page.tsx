@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { bookingRules } from "@squash-assistant/db/schema";
 import { getDb } from "../../../lib/db";
 import { listHuddleBotGroups } from "../../../lib/huddleBot";
-import { getFavoriteNames, getGroupMemberNames } from "../../../lib/worker";
+import { getFavoriteNames, getGroupMemberNames, getLenderCandidateNames } from "../../../lib/worker";
 import { isAdmin } from "../../../lib/authz";
 import { getScheduleDefaults } from "../../../lib/scheduleDefaultsStore";
 import { RuleForm } from "../RuleForm";
@@ -21,10 +21,12 @@ export default async function NewRulePage({
     : undefined;
   // Groupe resa-squash connu seulement en duplication (sinon resaSquashGroupId n'est pas encore
   // saisi) — même groupe la plupart du temps qu'on duplique une règle existante.
-  const [groupMemberNames, favoriteNames, whatsappGroups, admin, scheduleDefaults] = await Promise.all([
+  const [groupMemberNames, favoriteNames, lenderNames, whatsappGroups, admin, scheduleDefaults] = await Promise.all([
     cloneFrom ? getGroupMemberNames(cloneFrom).catch(() => ({}) as Record<string, string>) : Promise.resolve({}),
     // Favoris du compte : indépendants de la règle, donc disponibles dès la création (ADR-024).
     getFavoriteNames().catch(() => ({}) as Record<string, string>),
+    // Vivier des prête-noms : tous les groupes du compte, connu dès la création (ADR-029 amendé).
+    getLenderCandidateNames().catch(() => ({}) as Record<string, string>),
     listHuddleBotGroups().catch(() => [] as Awaited<ReturnType<typeof listHuddleBotGroups>>),
     isAdmin(),
     getScheduleDefaults(),
@@ -49,6 +51,7 @@ export default async function NewRulePage({
         cloneFromRule={cloneFromRule}
         groupMemberNames={groupMemberNames}
         favoriteNames={favoriteNames}
+        lenderNames={lenderNames}
         whatsappGroups={whatsappGroups}
         generatedId={randomUUID()}
         readOnly={!admin}

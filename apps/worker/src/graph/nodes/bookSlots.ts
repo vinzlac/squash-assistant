@@ -5,7 +5,7 @@ import { withEventLogging } from "../emitEvent.js";
 import { computeJobPlan } from "../computeJobPlan.js";
 import type { GraphDependencies } from "../dependencies.js";
 import type { PipelineStateType } from "../state.js";
-import { completeNamesFromFavorites, fetchGroupMemberDirectory } from "./announce.js";
+import { completeNamesOutsideGroup, fetchGroupMemberDirectory } from "./announce.js";
 import { resolvePlayerIdsInText } from "../formatWarning.js";
 import { refreshVotesFromEvents } from "../../roster/refreshVotes.js";
 import { saveRosterPlanSnapshot } from "../../roster/rosterStore.js";
@@ -52,9 +52,10 @@ export function createBookSlotsNode(deps: GraphDependencies) {
       deps.resaSquash,
       bookingRule.resaSquashGroupId,
     ).catch(() => ({ names: {} as Record<string, string> }));
-    // Le joker (ADR-024) n'est pas membre du groupe : sans ce complément par les favoris, ses
-    // lignes s'affichaient avec son userId brut dans ce message (constaté 2026-09-06).
-    const memberNames = await completeNamesFromFavorites(
+    // Le joker (ADR-024) et un prête-nom fixe d'un autre groupe (ADR-029 amendé) ne sont pas
+    // membres du groupe : sans ce complément (favoris, puis autres groupes), leurs lignes
+    // s'afficheraient avec un userId brut dans ce message (constaté 2026-09-06 pour le joker).
+    const memberNames = await completeNamesOutsideGroup(
       deps.resaSquash,
       groupNames,
       bookingPlanGroups.flatMap((g) => g.plan.proposedBookings.flatMap((b) => [b.userId, b.partnerId])),

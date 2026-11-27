@@ -1,6 +1,6 @@
 # ADR-029 – Source des prête-noms : les volontaires du sondage, `substituteBookers` laissé dormant
 
-**Status:** accepted
+**Status:** accepted (amendé 2026-11-27)
 **Date:** 2026-09-09
 
 ## Contexte
@@ -66,3 +66,27 @@ remplisse, et le champ garde sa valeur d'échappatoire manuelle si un cas except
 - **Risque accepté** : le champ reste visible dans le formulaire de règle. Si quelqu'un le
   remplit un jour, le comportement redeviendra celui d'ADR-016 sans avertissement. C'est le prix
   de l'option retenue ; la spec est le garde-fou.
+
+## Amendement 2026-11-27 — prête-noms fixes réactivés, choisis dans tous les groupes du compte
+
+**Contexte.** Hugo, membre du groupe resa-squash du samedi mais pas de celui de
+squashacademie (mardi), accepte de prêter son nom au groupe du mardi. N'étant pas dans le groupe
+WhatsApp du mardi, il ne peut pas répondre au sondage : la source « volontaires du sondage »
+ne peut pas le capter. Le formulaire de règle ne proposait, comme prête-noms, que les membres du
+groupe de la règle.
+
+**Décision (Vinz, 2026-11-27).** Le point 3 ci-dessus est levé :
+
+1. `substituteBookers` **peut** être rempli. C'est un choix explicite de l'organisateur, pour des
+   personnes qui ont donné un accord permanent (comme le joker), et plus seulement une échappatoire.
+2. Le vivier proposé dans le formulaire est l'ensemble des **membres de tous les groupes
+   resa-squash du compte** (`list_my_groups` puis `list_group_members`), route worker
+   `GET /lender-candidates`, et plus seulement le groupe de la règle.
+3. L'ordre ne change pas : volontaires du sondage, puis `substituteBookers`, puis le joker en
+   dernier recours (ADR-039).
+4. Les messages Telegram et WhatsApp résolvent aussi le nom d'un prête-nom venu d'un autre groupe :
+   membres du groupe, puis favoris, puis membres des autres groupes (`completeNamesOutsideGroup`).
+
+**Limite connue.** Le statut de réinscription d'un prête-nom hors groupe n'est pas connu au plan
+(il ne vient que de `list_group_members` du groupe de la règle). S'il est refusé par TeamR, la
+cascade de réservation passe au suivant puis au joker, comme pour tout refus (ADR-027, ADR-039).

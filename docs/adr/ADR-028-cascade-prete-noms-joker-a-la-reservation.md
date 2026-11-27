@@ -62,3 +62,5 @@ réservations sont conservées, le refus est signalé avec son motif.
   chaque semaine, `substituteBookers` restant vide sur toutes les règles (champ dormant, voir
   `docs/spec/regles-fonctionnelles.md` §6). Sans volontaire, la cascade n'a donc que le joker à
   proposer — c'était le cas sur le job `fcd8c206`, où cette cascade n'aurait rien sauvé.
+  *(Amendé 2026-11-27, ADR-029 : `substituteBookers` peut de nouveau être rempli ; la cascade
+  propose alors les volontaires, puis ces prête-noms fixes, puis le joker.)*

@@ -6,7 +6,9 @@ import {
   listGroupMembers,
   listMyFavorites,
   type Favorite,
+  type GroupMember,
 } from "../../mcp/resaSquash.js";
+import { listAccountGroupMembers } from "../../mcp/accountMembers.js";
 import { sendMessage } from "../../mcp/huddleBot.js";
 import { McpToolError, type McpConnection } from "../../mcp/client.js";
 import {
@@ -295,10 +297,13 @@ interface CreditTracker {
   resolveCandidates: (ids: readonly string[]) => Promise<NameCandidate[]>;
 }
 
-/** Noms complets (membres du groupe, puis favoris) — best-effort : un échec donne une liste vide. */
+/**
+ * Noms complets (membres du groupe, puis favoris, puis membres des autres groupes du compte — ces
+ * derniers chargés seulement si un id manque encore) — best-effort : un échec donne une liste vide.
+ */
 function nameCandidateResolver(deps: GraphDependencies, groupId: string | null | undefined) {
   let directory: Promise<NameCandidate[]> | undefined;
-  const load = async (): Promise<NameCandidate[]> => {
+  const load = async (ids: readonly string[]): Promise<NameCandidate[]> => {
     const byId = new Map<string, NameCandidate>();
     // Un essai par source : le joker vient des favoris, qui ne doivent pas tomber avec les membres.
     try {
@@ -315,10 +320,19 @@ function nameCandidateResolver(deps: GraphDependencies, groupId: string | null |
     } catch {
       // Favoris indisponibles : on retombe sur le repli prudent.
     }
+    if (ids.every((id) => byId.has(id))) return [...byId.values()];
+    try {
+      // Prête-nom fixe venu d'un autre groupe du compte (ADR-029 amendé).
+      for (const m of await listAccountGroupMembers(deps.resaSquash.client)) {
+        if (!byId.has(m.user_id)) byId.set(m.user_id, { id: m.user_id, firstName: m.first_name, lastName: m.last_name });
+      }
+    } catch {
+      // Autres groupes indisponibles : repli prudent.
+    }
     return [...byId.values()];
   };
   return async (ids: readonly string[]): Promise<NameCandidate[]> => {
-    directory ??= load();
+    directory ??= load(ids);
     return (await directory).filter((c) => ids.includes(c.id));
   };
 }
@@ -523,9 +537,11 @@ export async function fetchMemberNames(
  *
  * `includeUnregistered` : un joueur non réinscrit peut malgré tout figurer dans un plan (c'est
  * précisément ce qui déclenche le joker) — il faut donc pouvoir afficher son nom.
- * Best-effort : aucun appel si rien ne manque, et un échec favoris laisse l'annuaire inchangé.
+ * Encore manquants après les favoris : membres des **autres groupes** du compte — un prête-nom
+ * fixe de la règle peut venir d'un autre groupe (ADR-029 amendé, 2026-11-27).
+ * Best-effort : aucun appel si rien ne manque, et un échec laisse l'annuaire inchangé.
  */
-export async function completeNamesFromFavorites(
+export async function completeNamesOutsideGroup(
   resaSquash: McpConnection,
   names: Record<string, string>,
   citedUserIds: Array<string | null | undefined>,
@@ -541,6 +557,14 @@ export async function completeNamesFromFavorites(
     if (!missing.has(fav.userId)) continue;
     const label = playerMessageName(fav);
     if (label) completed[fav.userId] = label;
+  }
+  if ([...missing].every((id) => completed[id])) return completed;
+
+  const members = await listAccountGroupMembers(resaSquash.client).catch(() => [] as GroupMember[]);
+  for (const m of members) {
+    if (!missing.has(m.user_id) || completed[m.user_id]) continue;
+    const label = playerMessageName({ nickname: m.nickname, firstName: m.first_name, lastName: m.last_name });
+    if (label) completed[m.user_id] = label;
   }
   return completed;
 }
@@ -824,7 +848,7 @@ export function createAnnounceNode(deps: GraphDependencies) {
             const memberNames = await fetchMemberNames(deps.resaSquash, bookingRule.resaSquashGroupId).catch(
               () => ({}) as Record<string, string>,
             );
-            const names = await completeNamesFromFavorites(
+            const names = await completeNamesOutsideGroup(
               deps.resaSquash,
               memberNames,
               jokerSubstitutions.flatMap((sub) => [sub.replacedUserId, sub.jokerBookerId]),
@@ -912,7 +936,7 @@ export function createAnnounceNode(deps: GraphDependencies) {
           // Synthèse cosmétique/secondaire — ne doit jamais faire échouer le nœud alors que
           // la réservation réelle et l'annonce principale ont déjà été envoyées.
           try {
-            const memberNames = await completeNamesFromFavorites(
+            const memberNames = await completeNamesOutsideGroup(
               deps.resaSquash,
               await fetchMemberNames(deps.resaSquash, bookingRule.resaSquashGroupId).catch(() => ({})),
               groups.flatMap((g) => g.plan.proposedBookings.flatMap((b) => [b.userId, b.partnerId])),

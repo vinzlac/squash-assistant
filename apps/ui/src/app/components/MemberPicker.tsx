@@ -8,6 +8,8 @@ interface Props {
   /** name du champ texte (CSV) à synchroniser — ex. "priorityBookers", "substituteBookers". */
   targetFieldName: string;
   initialSelected: string[];
+  /** Libellé de la première option du menu — par défaut « membres du groupe ». */
+  addLabel?: string;
 }
 
 /**
@@ -17,7 +19,12 @@ interface Props {
  * source de vérité soumise au formulaire. Ordre = ordre d'ajout (priorité) ; une suppression retire
  * uniquement cette personne sans réordonner le reste.
  */
-export function MemberPicker({ groupMemberNames, targetFieldName, initialSelected }: Props) {
+export function MemberPicker({
+  groupMemberNames,
+  targetFieldName,
+  initialSelected,
+  addLabel = "+ Ajouter depuis les membres du groupe…",
+}: Props) {
   const [selected, setSelected] = useState<string[]>(initialSelected);
 
   const entries = Object.entries(groupMemberNames).sort((a, b) => a[1].localeCompare(b[1]));
@@ -44,7 +51,7 @@ export function MemberPicker({ groupMemberNames, targetFieldName, initialSelecte
         }}
       >
         <option value="" disabled>
-          + Ajouter depuis les membres du groupe…
+          {addLabel}
         </option>
         {availableEntries.map(([userId, name]) => (
           <option key={userId} value={userId}>

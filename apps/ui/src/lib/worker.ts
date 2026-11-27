@@ -235,6 +235,15 @@ export async function getFavoriteNames(): Promise<Record<string, string>> {
   return names;
 }
 
+/**
+ * Vivier des prête-noms fixes d'une règle (userId → « Pseudo (Prénom NOM) ») : membres de tous les
+ * groupes resa-squash du compte, pas seulement celui de la règle (ADR-029 amendé, 2026-11-27).
+ */
+export async function getLenderCandidateNames(): Promise<Record<string, string>> {
+  const { names } = (await callWorker("/lender-candidates", "GET")) as { names: Record<string, string> };
+  return names;
+}
+
 /** Sous-ensemble de BookingRule extrait par le LLM (ADR-015) — miroir de ExtractableRuleParams côté worker. */
 export interface ExtractableRuleParams {
   candidateStartTimes: string[];

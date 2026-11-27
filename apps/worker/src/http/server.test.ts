@@ -13,15 +13,15 @@ vi.mock("../mcp/huddleBot.js", async (importOriginal) => ({
 }));
 vi.mock("../graph/emitEvent.js", () => ({ findLastSuccessfulEvent: vi.fn(async () => undefined) }));
 vi.mock("../graph/pinning.js", () => ({ unpinRecapNow: vi.fn(async () => {}) }));
-vi.mock("../mcp/resaSquash.js", () => ({ listGroupMembers: vi.fn(), listMyFavorites: vi.fn() }));
+vi.mock("../mcp/resaSquash.js", () => ({ listGroupMembers: vi.fn(), listMyFavorites: vi.fn(), listMyGroups: vi.fn() }));
 
 const { getBookingRuleById } = await import("../bookingRules.js");
 const { getJobRunById, cancelJobRun } = await import("../jobRuns.js");
 const { deleteMessage } = await import("../mcp/huddleBot.js");
 const { findLastSuccessfulEvent } = await import("../graph/emitEvent.js");
 const { unpinRecapNow } = await import("../graph/pinning.js");
-const { listGroupMembers, listMyFavorites } = await import("../mcp/resaSquash.js");
-const { handleCancelPoll, handleFavorites, handleGroupMembers } = await import("./server.js");
+const { listGroupMembers, listMyFavorites, listMyGroups } = await import("../mcp/resaSquash.js");
+const { handleCancelPoll, handleFavorites, handleGroupMembers, handleLenderCandidates } = await import("./server.js");
 
 function fakeRes() {
   const res = { statusCode: 0, body: undefined as unknown, writeHead: vi.fn(), end: vi.fn() };
@@ -129,5 +129,38 @@ describe("noms des joueurs pour l'UI admin — « Pseudo (Prénom NOM) »", () =
     await handleFavorites(res, deps);
 
     expect(res.body).toEqual({ names: { joshua: "Josh (Joshua KUPFER)", inconnu: "inconnu" } });
+  });
+
+  it("vivier des prête-noms : membres de tous les groupes du compte, dédoublonnés, un groupe en échec ignoré", async () => {
+    vi.clearAllMocks();
+    const member = { licensee_id: "l", added_at: "2026-01-01", role: "member" };
+    vi.mocked(listMyGroups).mockResolvedValueOnce({
+      groups: [{ groupId: "mardi" }, { groupId: "samedi" }, { groupId: "ko" }],
+    } as never);
+    vi.mocked(listGroupMembers).mockImplementation(async (_client, groupId) => {
+      if (groupId === "ko") throw new Error("resa-squash KO");
+      const members =
+        groupId === "mardi"
+          ? [{ ...member, group_id: "mardi", user_id: "vincent", first_name: "Vincent", last_name: "Lacoste", nickname: "Vince" }]
+          : [
+              { ...member, group_id: "samedi", user_id: "vincent", first_name: "Vincent", last_name: "Lacoste", nickname: "Vince" },
+              { ...member, group_id: "samedi", user_id: "hugo", first_name: "Hugo", last_name: "Mercier" },
+            ];
+      return { members };
+    });
+    const res = fakeRes();
+
+    await handleLenderCandidates(res, deps);
+
+    expect(res.body).toEqual({ names: { vincent: "Vince (Vincent LACOSTE)", hugo: "Hugo (Hugo MERCIER)" } });
+  });
+
+  it("vivier des prête-noms : 500 si la liste des groupes est indisponible", async () => {
+    vi.mocked(listMyGroups).mockRejectedValueOnce(new Error("resa-squash KO"));
+    const res = fakeRes();
+
+    await handleLenderCandidates(res, deps);
+
+    expect(res.statusCode).toBe(500);
   });
 });

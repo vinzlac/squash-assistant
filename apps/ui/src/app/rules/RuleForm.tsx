@@ -23,6 +23,8 @@ interface RuleFormProps {
   whatsappGroups?: WhatsappGroupOption[];
   /** userId resa-squash → « Pseudo (Prénom NOM) » des favoris du compte (`list_my_favorites`) — vivier de choix du joker (ADR-024). */
   favoriteNames?: Record<string, string>;
+  /** userId resa-squash → « Pseudo (Prénom NOM) » des membres de tous les groupes du compte — vivier des prête-noms (ADR-029 amendé). */
+  lenderNames?: Record<string, string>;
   /** Timestamps bruts de la ligne DB (pas dans BookingRule, cf. schema.ts) — affichage informatif seulement. */
   createdAt?: Date;
   updatedAt?: Date;
@@ -44,6 +46,7 @@ export function RuleForm({
   resaSquashGroupName,
   groupMemberNames,
   favoriteNames,
+  lenderNames,
   whatsappGroups = [],
   createdAt,
   updatedAt,
@@ -63,6 +66,10 @@ export function RuleForm({
   // (masqué en hidden, jamais perdu) seulement quand les membres du groupe resa-squash sont
   // inconnus (erreur MCP, etc.), seul cas où on ne peut pas proposer de liste à choisir.
   const hasGroupMembers = Object.keys(groupMemberNames ?? {}).length > 0;
+  // Un prête-nom peut venir de n'importe quel groupe du compte (ex. Hugo, du samedi, pour le
+  // mardi — ADR-029 amendé) : vivier = tous les groupes, complété par ceux de la règle.
+  const lenderCandidateNames = { ...lenderNames, ...groupMemberNames };
+  const hasLenderCandidates = Object.keys(lenderCandidateNames).length > 0;
   // Le joker (le gérant du club) est un joueur des favoris du compte, pas nécessairement membre
   // du groupe : on propose la liste des favoris plutôt que celle des membres (ADR-024).
   const favoriteEntries = Object.entries(favoriteNames ?? {}).sort((a, b) => a[1].localeCompare(b[1]));
@@ -276,7 +283,7 @@ export function RuleForm({
             required
           />
         </label>
-        {hasGroupMembers ? (
+        {hasLenderCandidates ? (
           <input type="hidden" name="substituteBookers" defaultValue={source?.substituteBookers.join(", ")} />
         ) : (
           <label>
@@ -284,11 +291,12 @@ export function RuleForm({
             <input type="text" name="substituteBookers" defaultValue={source?.substituteBookers.join(", ")} />
           </label>
         )}
-        {hasGroupMembers && (
+        {hasLenderCandidates && (
           <label style={{ gridColumn: "1 / -1" }}>
-            Prête-noms
+            Prête-noms (membres de tous les groupes)
             <MemberPicker
-              groupMemberNames={groupMemberNames ?? {}}
+              groupMemberNames={lenderCandidateNames}
+              addLabel="+ Ajouter depuis les membres de tous les groupes…"
               targetFieldName="substituteBookers"
               initialSelected={source?.substituteBookers ?? []}
             />
