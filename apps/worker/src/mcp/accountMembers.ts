@@ -33,7 +33,10 @@ export async function fetchUnregisteredPlayerIds(client: Client, ruleGroupId: st
   ]);
   const unregistered = new Set<string>();
   for (const result of [ruleGroup, account]) {
-    if (result.status !== "fulfilled") continue;
+    if (result.status !== "fulfilled") {
+      console.warn("[accountMembers] statut de réinscription partiel (source resa-squash en échec) :", result.reason);
+      continue;
+    }
     for (const m of result.value) if (m.isRegistered === false) unregistered.add(m.user_id);
   }
   return unregistered;

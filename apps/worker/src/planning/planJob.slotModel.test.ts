@@ -113,6 +113,17 @@ function expectValidNames(groups: BookingPlanGroup[], cap: number, uncapped: str
 }
 
 describe("planJobBookings — plan créneau par créneau (ADR-039)", () => {
+  it("prête-nom non réinscrit (fixe ou volontaire) : aucune ligne à son nom, même plan que sans prête-nom (2026-11-27)", () => {
+    const blocked = new Set([SEB]);
+    const fixed = planJobBookings(rule({ substituteBookers: [SEB] }), "2026-11-10", VOTES, [], allCourtsFree(), null, PREFS, blocked);
+    const volunteer = planJobBookings(rule(), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, PREFS, blocked);
+
+    for (const groups of [fixed, volunteer]) {
+      expect(lines(groups).some((b) => b.userId === SEB || b.partnerId === SEB)).toBe(false);
+      expect(courtSlots(groups)).toEqual(["C3 19H30", "C4 18H45", "C4 19H30", "C4 20H15"]);
+    }
+  });
+
   it("avec un prête-nom volontaire : court 4 de 18H45 à 21H00 et court 3 de 19H30 à 21H00", () => {
     const groups = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, PREFS);
 

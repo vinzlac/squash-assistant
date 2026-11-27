@@ -129,7 +129,11 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
   const arrivalOrder = new Map(input.arrivals.map((a, i) => [a.playerId, i]));
   const players = input.arrivals.map((a) => a.playerId);
   const playerSet = new Set(players);
-  const lenders = input.lenderIds.filter((id) => !playerSet.has(id) && !input.excludedBookerIds.has(id) && id !== input.jokerBookerId);
+  // Un prête-nom non réinscrit ne porte jamais de nom TeamR (2026-11-27), qu'il vienne du groupe ou non.
+  const lenders = input.lenderIds.filter(
+    (id) =>
+      !playerSet.has(id) && !input.excludedBookerIds.has(id) && !input.nameBlockedIds.has(id) && id !== input.jokerBookerId,
+  );
   // Un joker qui vote comme joueur est un joueur comme les autres (plafonné), pas un recours.
   const jokerId =
     input.jokerBookerId && !input.excludedBookerIds.has(input.jokerBookerId) && !playerSet.has(input.jokerBookerId)
