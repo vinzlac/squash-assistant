@@ -145,6 +145,7 @@ describe("noms des joueurs pour l'UI admin — « Pseudo (Prénom NOM) »", () =
           : [
               { ...member, group_id: "samedi", user_id: "vincent", first_name: "Vincent", last_name: "Lacoste", nickname: "Vince" },
               { ...member, group_id: "samedi", user_id: "hugo", first_name: "Hugo", last_name: "Mercier" },
+              { ...member, group_id: "samedi", user_id: "robin", first_name: "Robin", last_name: "Duval", isRegistered: false },
             ];
       return { members };
     });
@@ -152,7 +153,13 @@ describe("noms des joueurs pour l'UI admin — « Pseudo (Prénom NOM) »", () =
 
     await handleLenderCandidates(res, deps);
 
-    expect(res.body).toEqual({ names: { vincent: "Vince (Vincent LACOSTE)", hugo: "Hugo (Hugo MERCIER)" } });
+    expect(res.body).toEqual({
+      names: {
+        vincent: "Vince (Vincent LACOSTE)",
+        hugo: "Hugo (Hugo MERCIER)",
+        robin: "Robin (Robin DUVAL) — non réinscrit",
+      },
+    });
   });
 
   it("vivier des prête-noms : 500 si la liste des groupes est indisponible", async () => {

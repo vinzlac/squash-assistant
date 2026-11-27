@@ -67,8 +67,9 @@ export function RuleForm({
   // inconnus (erreur MCP, etc.), seul cas où on ne peut pas proposer de liste à choisir.
   const hasGroupMembers = Object.keys(groupMemberNames ?? {}).length > 0;
   // Un prête-nom peut venir de n'importe quel groupe du compte (ex. Hugo, du samedi, pour le
-  // mardi — ADR-029 amendé) : vivier = tous les groupes, complété par ceux de la règle.
-  const lenderCandidateNames = { ...lenderNames, ...groupMemberNames };
+  // mardi — ADR-029 amendé) : vivier = tous les groupes (libellés « — non réinscrit » compris,
+  // donc prioritaires), complété par le groupe de la règle si le vivier est indisponible.
+  const lenderCandidateNames = { ...groupMemberNames, ...lenderNames };
   const hasLenderCandidates = Object.keys(lenderCandidateNames).length > 0;
   // Le joker (le gérant du club) est un joueur des favoris du compte, pas nécessairement membre
   // du groupe : on propose la liste des favoris plutôt que celle des membres (ADR-024).

@@ -8,7 +8,7 @@ import {
   type Favorite,
   type GroupMember,
 } from "../../mcp/resaSquash.js";
-import { listAccountGroupMembers } from "../../mcp/accountMembers.js";
+import { fetchUnregisteredPlayerIds, listAccountGroupMembers } from "../../mcp/accountMembers.js";
 import { sendMessage } from "../../mcp/huddleBot.js";
 import { McpToolError, type McpConnection } from "../../mcp/client.js";
 import {
@@ -795,7 +795,12 @@ export function createAnnounceNode(deps: GraphDependencies) {
         if (realBooking) {
           try {
             const jokerId = await resolveLiveJokerBookerId(deps, bookingRule);
-            const substituteIds = bookingSubstituteQueue(volunteerSubstituteIds ?? [], bookingRule.substituteBookers);
+            // Seuls les prête-noms réinscrits peuvent porter un nom TeamR (2026-11-27) — y compris
+            // ceux venus d'un autre groupe du compte, dont le groupe de la règle ignore le statut.
+            const unregistered = await fetchUnregisteredPlayerIds(deps.resaSquash.client, bookingRule.resaSquashGroupId);
+            const substituteIds = bookingSubstituteQueue(volunteerSubstituteIds ?? [], bookingRule.substituteBookers).filter(
+              (id) => !unregistered.has(id),
+            );
             const options = {
               substituteIds,
               maxDailyReservationsPerPlayer: bookingRule.maxDailyReservationsPerPlayer,

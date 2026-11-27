@@ -296,8 +296,9 @@ export async function handleLenderCandidates(res: ServerResponse, deps: HttpServ
     const members = await listAccountGroupMembers(deps.resaSquash.client);
     const names: Record<string, string> = {};
     for (const m of members) {
-      names[m.user_id] =
-        playerAdminLabel({ nickname: m.nickname, firstName: m.first_name, lastName: m.last_name }) || m.user_id;
+      const label = playerAdminLabel({ nickname: m.nickname, firstName: m.first_name, lastName: m.last_name }) || m.user_id;
+      // Proposé quand même (il peut se réinscrire), mais jamais utilisé à la réservation tant qu'il ne l'est pas.
+      names[m.user_id] = m.isRegistered === false ? `${label} — non réinscrit` : label;
     }
     sendJson(res, 200, { names });
   } catch (err) {

@@ -5,7 +5,8 @@ import type { AvailableSlot } from "../planning/courtAssignment.js";
 import type { BookingRule } from "@squash-assistant/db/schema";
 import type { GraphDependencies } from "./dependencies.js";
 import type { BookingPlanGroup } from "./state.js";
-import { fetchGroupMemberDirectory, resolveLiveJokerBookerId } from "./nodes/announce.js";
+import { resolveLiveJokerBookerId } from "./nodes/announce.js";
+import { fetchUnregisteredPlayerIds } from "../mcp/accountMembers.js";
 
 function toAvailableSlot(slot: AvailabilitySlot): AvailableSlot {
   return { sessionId: slot.id, court: slot.court, beginTime: slot.time, endTime: slot.endTime };
@@ -36,9 +37,8 @@ export async function computeJobPlan(
   // Statut de réinscription connu dès le plan : un joueur non réinscrit ne porte pas de nom TeamR
   // (ADR-024). Best-effort — si resa-squash est indisponible, la substitution de rattrapage à la
   // réservation reste le filet de sécurité.
-  const { unregisteredPlayerIds } = await fetchGroupMemberDirectory(deps.resaSquash, bookingRule.resaSquashGroupId).catch(
-    () => ({ unregisteredPlayerIds: new Set<string>() }),
-  );
+  // Prête-noms fixes d'autres groupes compris (ADR-029 amendé) : un non réinscrit n'y porte aucun nom.
+  const unregisteredPlayerIds = await fetchUnregisteredPlayerIds(deps.resaSquash.client, bookingRule.resaSquashGroupId);
   // Le joker est relu sur la règle live : l'état du graphe fige `bookingRule` au lancement du
   // sondage, et le configurer après coup doit prendre effet sur ce job (ADR-024).
   const ruleForPlan: BookingRule = { ...bookingRule, jokerBookerId: await resolveLiveJokerBookerId(deps, bookingRule) };

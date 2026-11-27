@@ -1691,6 +1691,49 @@ describe("createAnnounceNode — file de prête-noms à la réservation (2026-09
   });
 });
 
+describe("createAnnounceNode — prête-nom non réinscrit écarté à la réservation (2026-11-27)", () => {
+  afterEach(() => {
+    vi.mocked(listGroupMembers).mockImplementation(async () => ({ members: [] }));
+    vi.mocked(listMyGroups).mockImplementation(async () => ({ groups: [] }) as never);
+  });
+
+  it("un prête-nom non réinscrit, même membre d'un autre groupe, n'est pas proposé : le suivant reprend la ligne", async () => {
+    vi.mocked(reserveSlot)
+      .mockReset()
+      .mockRejectedValueOnce(
+        new McpToolError("reserve_slot", "PLAYER_BOOKING_LIMIT_REACHED", {}, 'MCP tool "reserve_slot" a échoué : noCredits'),
+      )
+      .mockResolvedValueOnce({} as never);
+    vi.mocked(listMyGroups).mockImplementation(async () => ({ groups: [{ groupId: "samedi" }] }) as never);
+    vi.mocked(listGroupMembers).mockImplementation(async (_client, groupId) =>
+      groupId === "samedi"
+        ? ({ members: [{ user_id: "robin", first_name: "Robin", last_name: "Duval", isRegistered: false }] } as never)
+        : { members: [] },
+    );
+    const state: PipelineStateType = {
+      bookingRule: rule({ substituteBookers: ["robin", "hugo"] }),
+      jobRunId: "job-1",
+      targetDate: "2026-07-21",
+      pollRequestId: "poll-1",
+      clubClosed: false,
+      confirmedPlayerIdsByTime: { "18H45": ["vincent", "stephane"] },
+      volunteerSubstituteIds: [],
+      unresolvedVoters: [], voterNames: {},
+      bookingPlanGroups: [group()],
+      goConfirmed: true,
+      dryRun: false,
+      announceMessage: undefined,
+      reservationFailures: undefined,
+    };
+
+    await createAnnounceNode(deps())(state);
+
+    const partners = vi.mocked(reserveSlot).mock.calls.map((c) => (c[1] as { partnerId: string }).partnerId);
+    expect(partners).not.toContain("robin");
+    expect(vi.mocked(reserveSlot).mock.calls[1]![1]).toMatchObject({ userId: "vincent", partnerId: "hugo" });
+  });
+});
+
 describe("createAnnounceNode — épinglage", () => {
   function pinState(overrides: Partial<BookingRule>, dryRun = true): PipelineStateType {
     return {

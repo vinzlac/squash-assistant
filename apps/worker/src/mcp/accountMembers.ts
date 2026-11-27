@@ -19,3 +19,22 @@ export async function listAccountGroupMembers(client: Client): Promise<GroupMemb
   }
   return [...byId.values()];
 }
+
+/**
+ * Joueurs **explicitement** non réinscrits (`isRegistered === false`, resa-squash ADR-011) parmi
+ * les membres du groupe de la règle et de tous les autres groupes du compte : un prête-nom fixe
+ * peut venir d'un autre groupe (ADR-029 amendé), il ne doit jamais porter de nom TeamR s'il n'est
+ * pas réinscrit. Best-effort : une source en échec est ignorée (statut inconnu = réservable).
+ */
+export async function fetchUnregisteredPlayerIds(client: Client, ruleGroupId: string): Promise<Set<string>> {
+  const [ruleGroup, account] = await Promise.allSettled([
+    listGroupMembers(client, ruleGroupId).then((r) => r.members),
+    listAccountGroupMembers(client),
+  ]);
+  const unregistered = new Set<string>();
+  for (const result of [ruleGroup, account]) {
+    if (result.status !== "fulfilled") continue;
+    for (const m of result.value) if (m.isRegistered === false) unregistered.add(m.user_id);
+  }
+  return unregistered;
+}

@@ -10,6 +10,7 @@ vi.mock("../../mcp/resaSquash.js", () => ({
   listAvailability: (...args: unknown[]) => listAvailabilityMock(...args),
   listMyReservationsOnDate: (...args: unknown[]) => listMyReservationsOnDateMock(...args),
   listGroupMembers: vi.fn(async () => ({ members: [] })),
+  listMyGroups: vi.fn(async () => ({ groups: [] })),
   lookupPlayerByPhone: vi.fn(),
 }));
 

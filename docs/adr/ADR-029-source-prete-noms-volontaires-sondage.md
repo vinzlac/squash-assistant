@@ -87,6 +87,11 @@ groupe de la règle.
 4. Les messages Telegram et WhatsApp résolvent aussi le nom d'un prête-nom venu d'un autre groupe :
    membres du groupe, puis favoris, puis membres des autres groupes (`completeNamesOutsideGroup`).
 
-**Limite connue.** Le statut de réinscription d'un prête-nom hors groupe n'est pas connu au plan
-(il ne vient que de `list_group_members` du groupe de la règle). S'il est refusé par TeamR, la
-cascade de réservation passe au suivant puis au joker, comme pour tout refus (ADR-027, ADR-039).
+5. **Seuls les prête-noms réinscrits sont utilisés.** Le statut `isRegistered` est lu sur les
+   membres du groupe de la règle et de tous les autres groupes du compte (`fetchUnregisteredPlayerIds`) :
+   au plan, un non réinscrit ne porte aucun nom TeamR ; à la réservation, il est retiré de la file
+   de prête-noms. Le formulaire le propose quand même, suffixé « — non réinscrit ».
+
+**Limite connue.** Si resa-squash ne renvoie pas le statut (indisponible, ancien serveur), le
+prête-nom est réputé réservable ; un refus TeamR fait alors passer la ligne au suivant puis au
+joker, comme pour tout refus (ADR-027, ADR-039).
