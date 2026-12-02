@@ -13,7 +13,8 @@ import {
 } from "../graph/nodes/announce.js";
 import { countUnbookedConfirmedPlayersByTime, reservedBookings } from "../graph/unbookedPlayers.js";
 import { sendBookingQrCodes } from "../graph/bookingQr.js";
-import { loadBookingRules } from "../bookingRules.js";
+import { getBookingRuleById, loadBookingRules } from "../bookingRules.js";
+import { sendPollWithRetry } from "./pollRetry.js";
 import {
   claimStartReminder,
   createJobRun,
@@ -483,7 +484,16 @@ async function triggerCronSendPoll(
     return;
   }
   const job = await createJobRun(db, rule, targetDate, true);
-  await triggerSendPoll(rule, job, graph, telegram);
+  await sendPollWithRetry({
+    label: `[${rule.id}] Sondage du ${targetDate}`,
+    send: () => triggerSendPoll(rule, job, graph, telegram, { reportErrors: false }),
+    stillPending: async () => {
+      const freshJob = await getJobRunById(db, rule.id, job.id);
+      const freshRule = await getBookingRuleById(db, rule.id);
+      return Boolean(freshJob && !freshJob.cancelledAt && freshRule?.enabled);
+    },
+    notify: (text) => sendTelegramMessage(telegram, text),
+  });
 }
 
 /**
@@ -587,6 +597,8 @@ export async function triggerSendPoll(
   job: JobRun,
   graph: PipelineGraph,
   telegram: TelegramConfig,
+  /** reportErrors false : l'appelant signale lui-même l'erreur (relance du cron, pollRetry). */
+  { reportErrors = true }: { reportErrors?: boolean } = {},
 ): Promise<void> {
   const config = jobConfig(rule.id, job.id);
 
@@ -605,7 +617,9 @@ export async function triggerSendPoll(
   try {
     await graph.invoke({ bookingRule: effectiveRule, jobRunId: job.id, targetDate: job.targetDate }, config);
   } catch (err) {
-    await sendTelegramMessage(telegram, `[${rule.id}] Erreur SendPoll : ${(err as Error).message}`);
+    if (reportErrors) {
+      await sendTelegramMessage(telegram, `[${rule.id}] Erreur SendPoll : ${(err as Error).message}`);
+    }
     throw err;
   }
 }
