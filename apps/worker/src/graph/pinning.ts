@@ -1,6 +1,7 @@
 import type { JobRun } from "@squash-assistant/db/schema";
 import { setJobRunRecapInfo } from "../jobRuns.js";
 import { pinMessage, unpinMessage, type PinDuration } from "../mcp/huddleBot.js";
+import { isWhatsappDisconnectedError } from "../mcp/whatsappDisconnected.js";
 import { sendTelegramMessage } from "../telegram/telegram.js";
 import type { GraphDependencies } from "./dependencies.js";
 
@@ -44,6 +45,12 @@ export async function unpinBestEffort(
     await unpinMessage(deps.huddleBot.client, jid, msgId);
     return true;
   } catch (err) {
+    // WhatsApp déconnecté : déjà alerté (HuddleBotWhatsAppDown) ; sans ce filtre, chaque relance
+    // du sondage (toutes les 15 min) renverrait ce message. Le désépinglage sera retenté.
+    if (isWhatsappDisconnectedError(err)) {
+      console.warn(`[${ruleLabel}] Désépinglage ${what} reporté, WhatsApp déconnecté : ${errorText(err)}`);
+      return false;
+    }
     await sendTelegramMessage(deps.telegram, `[${ruleLabel}] Désépinglage ${what} échoué : ${errorText(err)}`).catch(
       () => {},
     );

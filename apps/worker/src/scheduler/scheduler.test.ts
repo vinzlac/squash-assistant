@@ -66,6 +66,7 @@ import {
   triggerRecapUnpins,
   triggerRecomputePlan,
   triggerRetry,
+  triggerSendPoll,
   triggerStartReminders,
 } from "./scheduler.js";
 import { START_REMINDER_SINCE, startReminderOffsetMinutes } from "./startReminder.js";
@@ -1251,5 +1252,50 @@ describe("triggerRetry — attente du « go » seulement si le graphe attend le 
     await vi.waitFor(() => expect(graph.invoke).toHaveBeenCalledTimes(2));
 
     expect(graph.invoke).toHaveBeenLastCalledWith(new Command({ resume: "go-real" }), config);
+  });
+});
+
+describe("triggerSendPoll — relance du cron (incident WhatsApp 2026-12-01)", () => {
+  const telegram = { botToken: "t", chatId: "c" };
+
+  function pollGraph(invoke: () => Promise<unknown>) {
+    return { getState: vi.fn(async () => ({ next: [], values: {} })), invoke: vi.fn(invoke) };
+  }
+
+  beforeEach(() => {
+    vi.mocked(sendTelegramMessage).mockClear();
+  });
+
+  it("reportErrors false : propage l'erreur sans message Telegram", async () => {
+    const graph = pollGraph(async () => Promise.reject(new Error("Not connected")));
+
+    await expect(
+      triggerSendPoll(rule(), job(), graph as unknown as PipelineGraph, telegram, { reportErrors: false }),
+    ).rejects.toThrow("Not connected");
+
+    expect(sendTelegramMessage).not.toHaveBeenCalled();
+  });
+
+  it("par défaut (envoi manuel) : signale l'erreur sur Telegram", async () => {
+    const graph = pollGraph(async () => Promise.reject(new Error("Not connected")));
+
+    await expect(triggerSendPoll(rule(), job(), graph as unknown as PipelineGraph, telegram)).rejects.toThrow();
+
+    expect(sendTelegramMessage).toHaveBeenCalledWith(telegram, expect.stringContaining("Erreur SendPoll"));
+  });
+
+  it("refuse un 2e envoi simultané pour le même job (relance + clic UI)", async () => {
+    let release: () => void = () => {};
+    const graph = pollGraph(() => new Promise<void>((resolve) => (release = resolve)));
+
+    const first = triggerSendPoll(rule(), job(), graph as unknown as PipelineGraph, telegram);
+    await vi.waitFor(() => expect(graph.invoke).toHaveBeenCalledTimes(1));
+    await expect(triggerSendPoll(rule(), job(), graph as unknown as PipelineGraph, telegram)).rejects.toThrow(
+      "déjà en cours",
+    );
+    release();
+    await first;
+
+    expect(graph.invoke).toHaveBeenCalledTimes(1);
   });
 });

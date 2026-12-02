@@ -113,6 +113,22 @@ describe("sendPollWithRetry", () => {
     expect(s.pending).toHaveLength(0);
   });
 
+  it("replanifie sans envoyer quand la vérification du job échoue (base indisponible)", async () => {
+    const s = manualSchedule();
+    const stillPending = vi.fn().mockRejectedValueOnce(new Error("db down")).mockResolvedValue(true);
+    const send = vi.fn().mockRejectedValueOnce(NOT_CONNECTED).mockResolvedValue(undefined);
+    const d = deps({ schedule: s.schedule, send, stillPending });
+
+    await sendPollWithRetry(d);
+    await s.fireNext();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(s.pending).toHaveLength(1);
+
+    await s.fireNext();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(d.notify).toHaveBeenLastCalledWith(expect.stringContaining("envoyé à la tentative 3"));
+  });
+
   it("arrête les relances sur une autre erreur pendant une relance", async () => {
     const s = manualSchedule();
     const send = vi.fn().mockRejectedValueOnce(NOT_CONNECTED).mockRejectedValueOnce(new Error("boom"));

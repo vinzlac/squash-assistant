@@ -484,13 +484,25 @@ async function triggerCronSendPoll(
     return;
   }
   const job = await createJobRun(db, rule, targetDate, true);
+  // Relu à chaque relance : la règle ou le job (heures candidates) peuvent être édités pendant
+  // la coupure, le sondage doit partir avec les valeurs du moment.
+  const loadFresh = async () => ({
+    rule: (await getBookingRuleById(db, rule.id)) ?? rule,
+    job: (await getJobRunById(db, rule.id, job.id)) ?? job,
+  });
   await sendPollWithRetry({
     label: `[${rule.id}] Sondage du ${targetDate}`,
-    send: () => triggerSendPoll(rule, job, graph, telegram, { reportErrors: false }),
+    send: async () => {
+      const fresh = await loadFresh();
+      await triggerSendPoll(fresh.rule, fresh.job, graph, telegram, { reportErrors: false });
+    },
     stillPending: async () => {
       const freshJob = await getJobRunById(db, rule.id, job.id);
       const freshRule = await getBookingRuleById(db, rule.id);
-      return Boolean(freshJob && !freshJob.cancelledAt && freshRule?.enabled);
+      if (!freshJob || freshJob.cancelledAt || !freshRule?.enabled) return false;
+      // Sondage parti entre-temps (ex. relance manuelle depuis l'UI) : rien à relancer.
+      const status = await getJobExecutionStatus(freshRule, freshJob, graph);
+      return status.stage === "not-started";
     },
     notify: (text) => sendTelegramMessage(telegram, text),
   });
@@ -599,6 +611,28 @@ export async function triggerSendPoll(
   telegram: TelegramConfig,
   /** reportErrors false : l'appelant signale lui-même l'erreur (relance du cron, pollRetry). */
   { reportErrors = true }: { reportErrors?: boolean } = {},
+): Promise<void> {
+  // Le garde de stage ci-dessous n'est pas atomique avec l'invoke : sans ce verrou, une relance
+  // du cron et un clic UI simultanés pourraient envoyer 2 sondages (pod worker unique).
+  if (sendPollInFlight.has(job.id)) {
+    throw new Error(`[${rule.id}] Envoi du sondage déjà en cours pour ce job.`);
+  }
+  sendPollInFlight.add(job.id);
+  try {
+    await sendPollOnce(rule, job, graph, telegram, reportErrors);
+  } finally {
+    sendPollInFlight.delete(job.id);
+  }
+}
+
+const sendPollInFlight = new Set<string>();
+
+async function sendPollOnce(
+  rule: BookingRule,
+  job: JobRun,
+  graph: PipelineGraph,
+  telegram: TelegramConfig,
+  reportErrors: boolean,
 ): Promise<void> {
   const config = jobConfig(rule.id, job.id);
 

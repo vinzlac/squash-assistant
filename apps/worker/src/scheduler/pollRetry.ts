@@ -8,14 +8,9 @@ export const POLL_RETRY_INTERVAL_MINUTES = 15;
 /** 48 tentatives espacées de 15 min : la relance couvre 12 h de coupure. */
 export const POLL_RETRY_MAX_ATTEMPTS = 48;
 
-/**
- * Le listener huddle-bot refuse la demande avant tout envoi quand la session WhatsApp est
- * déconnectée : retenter ne peut donc pas produire de 2e sondage.
- */
-export function isWhatsappDisconnectedError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return message.includes("Not connected");
-}
+import { isWhatsappDisconnectedError } from "../mcp/whatsappDisconnected.js";
+
+export { isWhatsappDisconnectedError };
 
 export interface PollRetryDeps {
   /** Préfixe des messages, ex. « [règle] Sondage du 2026-12-08 ». */
@@ -66,11 +61,24 @@ function scheduleRetry(deps: PollRetryDeps, attempt: number): void {
 
 async function retry(deps: PollRetryDeps, attempt: number): Promise<void> {
   const maxAttempts = deps.maxAttempts ?? POLL_RETRY_MAX_ATTEMPTS;
+  let pending: boolean;
   try {
-    if (!(await deps.stillPending())) {
-      console.log(`[scheduler] ${deps.label} — relance abandonnée : le job n'attend plus de sondage.`);
-      return;
+    pending = await deps.stillPending();
+  } catch (err) {
+    // Vérification impossible (base indisponible…) : rien n'a été envoyé, on retentera.
+    console.error(`[scheduler] ${deps.label} — vérification du job impossible (tentative ${attempt}) :`, err);
+    if (attempt < maxAttempts) {
+      scheduleRetry(deps, attempt + 1);
+    } else {
+      await safeNotify(deps, `${deps.label} — relances épuisées : sondage non envoyé, à relancer à la main depuis l'UI.`);
     }
+    return;
+  }
+  if (!pending) {
+    console.log(`[scheduler] ${deps.label} — relance abandonnée : le job n'attend plus de sondage.`);
+    return;
+  }
+  try {
     await deps.send();
     await safeNotify(deps, `${deps.label} — sondage envoyé à la tentative ${attempt} (WhatsApp reconnecté).`);
   } catch (err) {

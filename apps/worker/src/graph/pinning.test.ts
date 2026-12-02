@@ -64,6 +64,15 @@ describe("pinBestEffort / unpinBestEffort", () => {
       expect.stringContaining("[Mardi] Désépinglage de l'annonce échoué : "),
     );
   });
+
+  it("WhatsApp déconnecté : échec sans message Telegram (déjà alerté, évite le spam des relances)", async () => {
+    vi.mocked(sendTelegramMessage).mockClear();
+    vi.mocked(unpinMessage).mockRejectedValueOnce(new Error('ListenerError: 500 {"error":"Error: Not connected"}'));
+
+    await expect(unpinBestEffort(deps, "Mardi", "group@test", "msg-1", "de l'annonce")).resolves.toBe(false);
+
+    expect(sendTelegramMessage).not.toHaveBeenCalled();
+  });
 });
 
 describe("unpinRecapNow (spec 2026-10-09 §2.3)", () => {
