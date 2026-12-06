@@ -184,7 +184,7 @@ jobs:
           mkdir -p gitops-manifest
           echo "${FILE}|${IMAGE_REF}" > gitops-manifest/targets.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.gate.outputs.run == 'true'
         with:
           name: gitops-${{ matrix.service }}
@@ -209,7 +209,7 @@ jobs:
 
       # Un artifact manque si le build correspondant a échoué ou a été skippé
       # (pas de "targets.txt" uploadé) — continue-on-error pour ne pas bloquer.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: gitops-*
           path: gitops-manifest
