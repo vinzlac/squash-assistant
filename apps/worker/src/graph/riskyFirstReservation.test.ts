@@ -244,5 +244,23 @@ describe("reserveRiskyFirst (ADR-039 point 6)", () => {
 
     expect(deps.cancel).not.toHaveBeenCalled();
   });
+
+  it("une ligne solo est réservée dans le premier lot, même sans nom à risque", async () => {
+    const solo: Booking = { ...line("c4-1845-solo", "tin", "vinz", "18H45"), solo: true };
+    const groups = [group("18H45", [C4_1930, solo])];
+    const order: string[][] = [];
+    const deps: RiskyFirstDeps = {
+      reserveLines: vi.fn(async (lines: Booking[]) => {
+        order.push(lines.map((b) => b.sessionId));
+        return outcome(lines);
+      }),
+      cancel: vi.fn(),
+      replan: vi.fn(),
+    };
+
+    await reserveRiskyFirst(deps, { groups, riskyNameIds: new Set() });
+
+    expect(order).toEqual([["c4-1845-solo"], ["c4-1930"]]);
+  });
 });
 

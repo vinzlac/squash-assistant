@@ -1432,6 +1432,47 @@ describe("reserveAllForReal — cascade prête-noms puis joker à la réservatio
     expect(outcome.failures).toEqual([]);
     expect(vi.mocked(reserveSlot).mock.calls[3]![1]).toMatchObject({ userId: "martin", partnerId: "sub-2" });
   });
+
+  it("ligne solo refusée : passe au prête-nom suivant", async () => {
+    vi.mocked(reserveSlot)
+      .mockRejectedValueOnce(refusal("PLAYER_BOOKING_LIMIT_REACHED", { players: [{ userId: "sub-1" }] }))
+      .mockResolvedValueOnce({} as never);
+
+    const outcome = await reserveAllForReal(deps(), [booking({ userId: "tin", partnerId: "sub-1", solo: true })], JOKER, {
+      substituteIds: ["sub-1", "sub-2"],
+      maxDailyReservationsPerPlayer: 2,
+    });
+
+    expect(outcome.failures).toEqual([]);
+    expect(vi.mocked(reserveSlot).mock.calls[1]![1]).toMatchObject({ userId: "tin", partnerId: "sub-2" });
+  });
+
+  it("ligne solo refusée, plus de prête-nom : jamais le joker, la ligne échoue", async () => {
+    vi.mocked(reserveSlot).mockRejectedValue(refusal("PLAYER_BOOKING_LIMIT_REACHED", { players: [{ userId: "sub-1" }] }));
+
+    const outcome = await reserveAllForReal(deps(), [booking({ userId: "tin", partnerId: "sub-1", solo: true })], JOKER, {
+      substituteIds: ["sub-1"],
+      maxDailyReservationsPerPlayer: 2,
+    }).catch((e) => e);
+
+    expect(outcome).toBeInstanceOf(McpToolError);
+    for (const call of vi.mocked(reserveSlot).mock.calls) {
+      expect([call[1].userId, call[1].partnerId]).not.toContain(JOKER);
+    }
+  });
+
+  it("même ligne sans marquage solo (plan enregistré avant le déploiement) : le joker est tenté", async () => {
+    vi.mocked(reserveSlot)
+      .mockRejectedValueOnce(refusal("PLAYER_BOOKING_LIMIT_REACHED", { players: [{ userId: "sub-1" }] }))
+      .mockResolvedValueOnce({} as never);
+
+    const outcome = await reserveAllForReal(deps(), [booking({ userId: "tin", partnerId: "sub-1" })], JOKER, {
+      substituteIds: ["sub-1"],
+      maxDailyReservationsPerPlayer: 2,
+    });
+
+    expect(outcome.substitutions[0]).toMatchObject({ replacedUserId: "sub-1", jokerBookerId: JOKER, kind: "joker" });
+  });
 });
 
 describe("reserveAllForReal — joueur sans crédit non retenté (2026-10-30)", () => {

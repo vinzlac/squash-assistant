@@ -219,7 +219,7 @@ export interface LinesOutcome extends RealBookingOutcome {
   firstError: unknown;
 }
 
-/** Réserve chaque ligne (séquentiel, cascade prête-noms puis joker sur refus) sans jamais lever. */
+/** Réserve chaque ligne (séquentiel, cascade prête-noms puis joker sur refus, sauf ligne solo) sans jamais lever. */
 export async function reserveLines(
   deps: GraphDependencies,
   proposedBookings: BookingPlanGroup["plan"]["proposedBookings"],
@@ -246,7 +246,9 @@ export async function reserveLines(
     const availableSubstitutes = (options.substituteIds ?? []).filter(
       (id) => (dailyCounts.get(id) ?? 0) < maxDaily && !credits.exhausted.has(id),
     );
-    const err = await reserveOneForReal(deps, b, jokerBookerId, availableSubstitutes, substitutions, credits, booked);
+    // Règle du 2026-12-08 : le joker ne porte jamais la ligne d'un joueur seul, seuls les prête-noms restent permis.
+    const lineJoker = b.solo ? null : jokerBookerId;
+    const err = await reserveOneForReal(deps, b, lineJoker, availableSubstitutes, substitutions, credits, booked);
     if (err === undefined) {
       const used = substitutions.at(-1);
       if (used?.sessionId === b.sessionId && used.kind === "substitute") {
