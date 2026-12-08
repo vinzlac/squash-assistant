@@ -31,10 +31,15 @@ avant lui ni en même temps).
 3. **Second nom de la ligne**, dans cet ordre : un volontaire « prête mon nom » du sondage de la
    semaine ; un prête-nom fixe de la règle (`substituteBookers`) ; un joueur qui a voté une autre
    heure, même s'il n'est pas encore arrivé. **Jamais le joker** sur une ligne de joueur seul.
+   Cet ordre est une préférence appliquée sur tout le plan : quand un créneau demande plus de noms
+   distincts que les joueurs ne peuvent en fournir, le moteur peut mettre le nom d'un autre votant
+   sur une ligne solo et garder le crédit du prête-nom pour une ligne suivante, pour que le groupe
+   garde un court ; les crédits du prête-nom sont utilisés dans les deux cas.
    Un prête-nom non réinscrit est ignoré ; si le joueur seul ne peut pas porter de nom (non
    réinscrit), deux autres noms portent la ligne.
-4. **Aucun nom disponible** (ou aucun court libre) : pas de court pour ce créneau, avec une
-   remarque explicite au plan (« Joueur seul à HH : aucun court réservé. »).
+4. **Aucun nom disponible** (ou aucun court libre) : pas de court pour ce créneau. La remarque au
+   plan est « Joueur seul à HH : aucun court réservé. » si le joueur ne joue pas ensuite avec le
+   groupe ; s'il joue ensuite avec le groupe, l'heure affiche « fusionné(s) sur la session … ».
 5. **Dès qu'un autre joueur est arrivé**, ADR-039 s'applique sans changement (2 joueurs par
    court, joueurs réels d'abord pour les noms, joker en dernier recours).
 
