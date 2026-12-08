@@ -8,13 +8,20 @@
  * joueurs du court, puis les autres joueurs présents à ce créneau, puis les prête-noms, puis le
  * joker (partenaire uniquement, sans plafond — ADR-024). Recherche exhaustive bornée : les
  * effectifs (≤ ~12 lignes, ~10 noms) restent petits.
+ *
+ * Ligne d'un joueur seul (un seul présent au club à ce créneau) : le joueur du court, puis les
+ * prête-noms dans l'ordre, puis les autres votants de la journée. Jamais le joker : un joueur seul
+ * ne doit pas voir sa ligne portée par le nom fourre-tout.
  */
 
 export interface LineToName {
   slotTime: string;
   /** Joueurs physiquement sur ce court à ce créneau. */
   onCourt: readonly string[];
-  /** Joueurs présents au club à ce créneau (arrivés), tous courts confondus. */
+  /**
+   * Joueurs présents au club à ce créneau (arrivés), tous courts confondus. Un seul présent =
+   * ligne d'un joueur seul (ordre des noms propre, sans joker).
+   */
   present: readonly string[];
 }
 
@@ -41,6 +48,11 @@ const TIER_ON_COURT = 0;
 const TIER_PRESENT = 1;
 const TIER_LENDER = 2;
 const TIER_JOKER = 3;
+
+// Rangs d'une ligne de joueur seul (le joker n'y figure pas).
+const SOLO_TIER_ON_COURT = 0;
+const SOLO_TIER_LENDER = 1;
+const SOLO_TIER_OTHER_VOTER = 2;
 
 interface Candidate {
   id: string;
@@ -84,6 +96,13 @@ export function assignNames(lines: readonly LineToName[], pool: NamePool): Named
     };
     const byPreference = (ids: readonly string[]) =>
       [...ids].sort((a, b) => priorityRank(a) - priorityRank(b) || remainingCredit(b) - remainingCredit(a));
+    if (line.present.length === 1) {
+      for (const id of byPreference(line.onCourt)) if (!isLender(id)) push(id, SOLO_TIER_ON_COURT);
+      for (const lender of pool.lenders) push(lender.id, SOLO_TIER_LENDER);
+      const otherVoters = [...pool.playerCredits.keys()].filter((id) => !line.onCourt.includes(id));
+      for (const id of byPreference(otherVoters)) push(id, SOLO_TIER_OTHER_VOTER);
+      return out;
+    }
     for (const id of byPreference(line.onCourt)) if (!isLender(id)) push(id, TIER_ON_COURT);
     for (const id of byPreference(line.present)) if (!isLender(id)) push(id, TIER_PRESENT);
     for (const lender of pool.lenders) push(lender.id, TIER_LENDER);
