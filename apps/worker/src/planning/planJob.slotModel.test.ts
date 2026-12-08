@@ -282,4 +282,31 @@ describe("planJobBookings — joueur seul à son heure (2026-12-08)", () => {
     expect(at(groups, "19H30")).toHaveLength(1);
     expect(at(groups, "19H30").flatMap(names).sort()).toEqual([TIN, VINZ].sort());
   });
+
+  it("la ligne du joueur seul est marquée solo, les autres non", () => {
+    const groups = planJobBookings(rule(), "2026-12-15", SOLO_VOTES, [SEB], allCourtsFree(), null, PREFS);
+    expect(lines(groups).filter((b) => b.solo).map((b) => b.slotTime)).toEqual(["18H45"]);
+    expect(lines(groups).filter((b) => !b.solo).every((b) => !("solo" in b))).toBe(true);
+  });
+
+  it("remarque d'une ligne solo : prête-nom, ou joueur d'une autre heure", () => {
+    const withSeb = planJobBookings(rule(), "2026-12-15", SOLO_VOTES, [SEB], allCourtsFree(), null, PREFS);
+    expect(withSeb.flatMap((g) => g.plan.warnings)).toContain("Court 4 (18H45) : joueur seul — réservation au nom du prête-nom seb.");
+    const without = planJobBookings(rule(), "2026-12-15", SOLO_VOTES, [], allCourtsFree(), null, PREFS);
+    expect(without.flatMap((g) => g.plan.warnings).join("\n")).toMatch(/Court 4 \(18H45\) : joueur seul — réservation au nom de (vinz|mouss|ter), qui a voté une autre heure\./);
+  });
+
+  it("joueur seul sans court : remarque dédiée, plus de « 1/2 requis »", () => {
+    const groups = planJobBookings(rule(), "2026-12-15", { "18H45": [TIN], "19H30": [] }, [], allCourtsFree(), null, PREFS);
+    const warnings = groups.find((g) => g.startTime === "18H45")!.plan.warnings;
+    expect(warnings).toContain("Joueur seul à 18H45 : aucun court réservé.");
+    expect(warnings.join("\n")).not.toMatch(/requis\)/);
+  });
+
+  it("joueur de marge à l'heure du votant unique : ligne normale, pas solo", () => {
+    const margin = rule({ unexpectedPlayersMargin: 1, substituteBookers: [SEB] });
+    const groups = planJobBookings(margin, "2026-12-15", SOLO_VOTES, [], allCourtsFree(), null, PREFS);
+    expect(lines(groups).some((b) => b.solo)).toBe(false);
+    expect(lines(groups).filter((b) => b.slotTime === "18H45")).toHaveLength(1);
+  });
 });

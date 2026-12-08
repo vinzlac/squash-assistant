@@ -104,6 +104,8 @@ export interface GroupBookingPlan {
     slotTime: string;
     slotEndTime: string;
     startDate?: string;
+    /** Ligne d'un joueur seul au club : jamais de joker à la réservation. */
+    solo?: boolean;
   }>;
   warnings: string[];
   meta: {

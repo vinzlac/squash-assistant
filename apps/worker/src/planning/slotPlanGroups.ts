@@ -64,6 +64,8 @@ function buildSessions(input: PlanGroupsInput, warnings: string[]): Session[] {
         slotTime: c.slot.beginTime,
         slotEndTime: c.slot.endTime,
         groupId: input.rule.resaSquashGroupId,
+        // Jamais `solo: false` : les plans déjà enregistrés n'ont pas ce champ.
+        ...(c.players.length === 1 ? { solo: true } : {}),
       });
       warnings.push(...lineWarnings(input, c.players, c.userId, c.partnerId, c.court, slot.time));
     }
@@ -81,12 +83,16 @@ function buildSessions(input: PlanGroupsInput, warnings: string[]): Session[] {
 
 function lineWarnings(input: PlanGroupsInput, players: string[], userId: string, partnerId: string, court: number, time: string): string[] {
   const out: string[] = [];
-  const cause = players.some((id) => input.nameBlockedIds.has(id))
-    ? "pas réinscrit pour la saison"
-    : `plafond ${input.rule.maxDailyReservationsPerPlayer} résas/jour des joueurs atteint`;
+  const isSolo = players.length === 1;
+  const cause = isSolo
+    ? "joueur seul"
+    : players.some((id) => input.nameBlockedIds.has(id))
+      ? "pas réinscrit pour la saison"
+      : `plafond ${input.rule.maxDailyReservationsPerPlayer} résas/jour des joueurs atteint`;
   for (const id of [userId, partnerId]) {
     if (id === input.rule.jokerBookerId && !input.voteTimeOf.has(id)) out.push(`Court ${court} (${time}) : ${cause} — réservation au nom du joker ${id}.`);
     else if (input.lenderIds.has(id)) out.push(`Court ${court} (${time}) : ${cause} — réservation au nom du prête-nom ${id}.`);
+    else if (isSolo && id !== players[0]) out.push(`Court ${court} (${time}) : ${cause} — réservation au nom de ${id}, qui a voté une autre heure.`);
   }
   return out;
 }
@@ -140,6 +146,7 @@ function hourWarnings(input: PlanGroupsInput, hour: string, own: Session[], all:
     const merged = ids.filter((id) => host.members.has(id));
     return [`Joueur(s) ${merged.join(", ")} fusionné(s) sur la session ${host.hour} (court ${host.court}) — pas de plan séparé à ${hour}.`];
   }
+  if (ids.length === 1) return [`Joueur seul à ${hour} : aucun court réservé.`];
   return [`Pas assez de joueurs confirmés à ${hour} (${ids.length}/${input.rule.minPlayersPerCourt} requis) pour proposer un créneau.`];
 }
 

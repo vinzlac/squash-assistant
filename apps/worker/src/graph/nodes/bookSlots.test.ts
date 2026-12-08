@@ -169,7 +169,7 @@ describe("createBookSlotsNode — moteur local", () => {
     expect(allSessionIds.length).toBeGreaterThan(0);
   });
 
-  it("pas assez de joueurs confirmés : aucun appel au moteur pour cette heure, warning explicite", async () => {
+  it("un seul joueur confirmé sans créneau : aucun appel au moteur pour cette heure, warning « joueur seul »", async () => {
     listAvailabilityMock.mockResolvedValue({ availability: [{ date: "2026-07-21", slots: [] }] });
     listMyReservationsOnDateMock.mockResolvedValue({ userId: "vincent", reservations: [] });
 
@@ -181,7 +181,7 @@ describe("createBookSlotsNode — moteur local", () => {
     const group = (result.bookingPlanGroups ?? [])[0]!;
 
     expect(group.plan.proposedBookings).toEqual([]);
-    expect(group.plan.warnings[0]).toContain("Pas assez de joueurs confirmés");
+    expect(group.plan.warnings[0]).toBe("Joueur seul à 18H45 : aucun court réservé.");
   });
 });
 
