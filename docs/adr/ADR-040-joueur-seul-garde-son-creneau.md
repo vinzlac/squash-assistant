@@ -39,9 +39,11 @@ avant lui ni en même temps).
    court, joueurs réels d'abord pour les noms, joker en dernier recours).
 
 **Le temps seul ne compte pas dans le temps de jeu effectif (option B).** Le temps seul est
-compté à part, plafonné au minimum du joueur (2 créneaux par défaut). Le joueur joue ensuite son
+compté à part, plafonné au minimum du joueur (2 créneaux par défaut). Quand les noms suffisent
+(un joker sur la règle, ou un prête-nom à qui il reste un crédit), le joueur joue ensuite son
 minimum complet avec les autres : le groupe a exactement le plan qu'il aurait eu si ce joueur
-avait voté leur heure, plus le créneau d'avance. L'alerte « minimum non atteint » tient compte
+avait voté leur heure, plus le créneau d'avance ; sinon, voir le coût en crédits dans les
+Conséquences. L'alerte « minimum non atteint » tient compte
 du temps seul quand personne d'autre n'est venu. L'option A (le temps seul compte) a été écartée :
 avec des heures voisines (18H45 puis 19H30), le joueur atteint son minimum plus tôt, le groupe se
 retrouve à 3 pour la suite, en rotation, et finit 45 min plus tard qu'avant.
@@ -83,10 +85,16 @@ Tin vote 18H45 ; Vinz, Mouss et Ter votent 19H30.
   `graph/nodes/announce.ts` et `graph/riskyFirstReservation.ts` appliquent l'interdiction du joker
   et la réservation en premier à la réservation réelle. Le simulateur (ADR-019) en hérite sans
   changement.
-- **Coût en crédits** : prendre le nom d'un joueur d'une autre heure (rang 3) lui coûte un de ses
-  crédits du jour. Sans prête-nom ni joker, le court d'entraînement du joueur seul peut donc
-  coûter un court au groupe en fin de soirée. C'est le prix de la règle ; un volontaire ou un
-  prête-nom fixe l'évite.
+- **Coût en crédits** : chaque ligne solo consomme un crédit du joueur seul et un du second nom
+  (prête-nom ou joueur d'une autre heure). Si ces crédits manquent ensuite au groupe et que ni un
+  joker ni un prête-nom à qui il reste un crédit ne les remplace, le court d'entraînement coûte
+  du jeu au groupe. Exemples : 1 joueur seul à 18H45 et 1 joueur à 19H30, sans prête-nom ni
+  joker → la ligne solo prend 1 crédit à chacun, il ne reste qu'une ligne commune, 45 min de vrai
+  jeu chacun au lieu de 90 ; heures à 90 min d'écart (18H45 puis 20H15), un volontaire, pas de
+  joker, 3 joueurs à 20H15 → 2 lignes solo (18H45, 19H30) prennent les 2 crédits du joueur seul,
+  un du volontaire et un d'un joueur de 20H15, et le groupe de 4 n'a plus qu'un court à 21H00.
+  C'est le prix de la règle ; un joker sur la règle ou un prête-nom à qui il reste un crédit
+  l'évite.
 - **Limite connue du recalcul après refus TeamR** : le plan n'est recalculé sans le nom refusé que
   si ce nom est un prête-nom, ou si resa-squash identifie le joueur fautif. Une ligne de joueur
   seul portée par un autre votant et refusée sans fautif identifié échoue simplement et est
@@ -95,8 +103,7 @@ Tin vote 18H45 ; Vinz, Mouss et Ter votent 19H30.
   compris.
 - Aucun nouveau réglage sur la règle, aucune migration : le comportement vaut pour tous les
   groupes.
-- Les scénarios existants dont le résultat change sont revus un par un ; la non-régression des
-  scénarios d'ADR-039 (Tin à 19H30 avec le trio à 18H45) est conservée.
+- La non-régression des scénarios d'ADR-039 (Tin à 19H30 avec le trio à 18H45) est conservée.
 
 ## Hors périmètre
 
