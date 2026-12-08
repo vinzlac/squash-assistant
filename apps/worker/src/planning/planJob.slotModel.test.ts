@@ -319,6 +319,20 @@ describe("planJobBookings — joueur seul à son heure (2026-12-08)", () => {
     expect(warnings).toContain("vinz : 45 min de jeu effectif sur 90 visées (min effectif non atteint, faute de courts ou de noms pour réserver).");
   });
 
+  it("heures à 90 min d'écart avec un volontaire : le groupe perd un court", () => {
+    const far = rule({ candidateStartTimes: ["18H45", "20H15"] });
+    const groups = planJobBookings(far, "2026-12-15", { "18H45": [TIN], "20H15": [VINZ, MOUSS, TER] }, [SEB], allCourtsFree(), null, PREFS);
+    expect(namedLines(groups)).toEqual([
+      "18H45 C4 tin+seb",
+      "19H30 C4 tin+vinz",
+      "20H15 C3 ter+seb",
+      "20H15 C4 vinz+mouss",
+      "21H00 C4 mouss+ter",
+    ]);
+    expect(lines(groups).filter((b) => b.solo).map((b) => b.slotTime)).toEqual(["18H45", "19H30"]);
+    expect(Object.fromEntries(namesCount(groups))).toEqual({ tin: 2, vinz: 2, mouss: 2, ter: 2, seb: 2 });
+  });
+
   it("prête-nom non réinscrit ignoré sur la ligne solo", () => {
     const groups = planJobBookings(rule(), "2026-12-15", SOLO_VOTES, [SEB], allCourtsFree(), null, PREFS, new Set([SEB]));
     const [solo] = at(groups, "18H45");
