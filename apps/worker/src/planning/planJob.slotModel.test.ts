@@ -309,4 +309,21 @@ describe("planJobBookings — joueur seul à son heure (2026-12-08)", () => {
     expect(lines(groups).some((b) => b.solo)).toBe(false);
     expect(lines(groups).filter((b) => b.slotTime === "18H45")).toHaveLength(1);
   });
+
+  it("1 + 1 sans prête-nom ni joker : le court d'entraînement coûte un créneau commun", () => {
+    const groups = planJobBookings(rule(), "2026-12-15", { "18H45": [TIN], "19H30": [VINZ] }, [], allCourtsFree(), null, PREFS);
+    expect(namedLines(groups)).toEqual(["18H45 C4 tin+vinz", "19H30 C4 vinz+tin"]);
+    expect(at(groups, "20H15")).toHaveLength(0);
+    const warnings = groups.flatMap((g) => g.plan.warnings);
+    expect(warnings).toContain("tin : 45 min de jeu effectif sur 90 visées (min effectif non atteint, faute de courts ou de noms pour réserver).");
+    expect(warnings).toContain("vinz : 45 min de jeu effectif sur 90 visées (min effectif non atteint, faute de courts ou de noms pour réserver).");
+  });
+
+  it("prête-nom non réinscrit ignoré sur la ligne solo", () => {
+    const groups = planJobBookings(rule(), "2026-12-15", SOLO_VOTES, [SEB], allCourtsFree(), null, PREFS, new Set([SEB]));
+    const [solo] = at(groups, "18H45");
+    expect(solo!.userId).toBe(TIN);
+    expect([VINZ, MOUSS, TER]).toContain(solo!.partnerId);
+    expect(lines(groups).flatMap(names)).not.toContain(SEB);
+  });
 });

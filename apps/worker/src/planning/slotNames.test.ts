@@ -50,6 +50,11 @@ describe("assignNames — ligne d'un joueur seul", () => {
     expect(assignNames([SOLO], p)).toEqual([{ userId: "seb", partnerId: "hugo" }]);
   });
 
+  it("joueur seul sans crédit et sans prête-nom : deux autres votants portent la ligne", () => {
+    const p = pool({ playerCredits: new Map([["tin", 0], ["vinz", 2], ["mouss", 2]]) });
+    expect(assignNames([SOLO], p)).toEqual([{ userId: "vinz", partnerId: "mouss" }]);
+  });
+
   it("ligne non solo : joueurs du court d'abord, inchangé", () => {
     const line: LineToName = { slotTime: "19H30", onCourt: ["tin", "vinz"], present: ["tin", "vinz", "mouss"] };
     const lenders = [{ id: "seb", credits: 2 }];
