@@ -286,6 +286,34 @@ describe("createBookSlotsNode — résumé Telegram", () => {
     expect(message).not.toContain("vincent et stephane");
   });
 
+  it("ligne de joueur seul marquée « (joueur seul) », les autres lignes non (ADR-040)", async () => {
+    vi.mocked(getJobRunById).mockResolvedValue({ auto: false } as never);
+    listAvailabilityMock.mockResolvedValue({
+      availability: [
+        {
+          date: "2026-07-21",
+          slots: ["18H45", "19H30", "20H15"].flatMap((t, i) => {
+            const end = ["19H30", "20H15", "21H00"][i]!;
+            return [slot(`s1-${t}`, 1, t, end), slot(`s2-${t}`, 2, t, end)];
+          }),
+        },
+      ],
+    });
+    const state = baseState(rule());
+    state.confirmedPlayerIdsByTime = { "18H45": ["tin"], "19H30": ["vincent", "stephane"] };
+
+    const result = await createBookSlotsNode(deps())(state);
+
+    const message = vi.mocked(sendTelegramMessage).mock.calls[0]![1] as string;
+    const bookings = (result.bookingPlanGroups ?? []).flatMap((g) => g.plan.proposedBookings);
+    expect(bookings.some((b) => b.solo)).toBe(true);
+    expect(bookings.some((b) => !b.solo)).toBe(true);
+    for (const b of bookings) {
+      const line = message.split("\n").find((l) => l.includes(`${b.slotTime}-${b.slotEndTime} (court ${b.court})`))!;
+      expect(line.endsWith(" (joueur seul)")).toBe(b.solo === true);
+    }
+  });
+
   it("job manuel : garde l'invite dry-run habituelle", async () => {
     vi.mocked(getJobRunById).mockResolvedValue({ auto: false } as never);
 

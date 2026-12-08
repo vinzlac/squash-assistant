@@ -43,6 +43,8 @@ export interface ProposedBooking {
   partnerId?: string;
   slotTime: string;
   slotEndTime: string;
+  /** Ligne d'un joueur seul au club (ADR-040). */
+  solo?: boolean;
 }
 
 export interface BookingPlanGroup {

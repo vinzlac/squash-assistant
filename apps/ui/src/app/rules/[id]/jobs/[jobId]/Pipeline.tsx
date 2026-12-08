@@ -496,6 +496,7 @@ export function Pipeline({
                                 <li key={i}>
                                   {b.slotTime}–{b.slotEndTime} (court {b.court}) — {displayPlayer(b.userId)}
                                   {b.partnerId ? ` et ${displayPlayer(b.partnerId)}` : ""}
+                                  {b.solo && " (joueur seul)"}
                                   {outOfWindow && <span className="muted"> (hors fenêtre, non réservé)</span>}
                                 </li>
                               );

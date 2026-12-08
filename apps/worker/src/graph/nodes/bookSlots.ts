@@ -73,6 +73,7 @@ export function createBookSlotsNode(deps: GraphDependencies) {
             .map(
               (b) =>
                 `  • ${b.slotTime}-${b.slotEndTime} (court ${b.court}) — ${displayName(b.userId)}${b.partnerId ? ` et ${displayName(b.partnerId)}` : ""}` +
+                (b.solo ? " (joueur seul)" : "") +
                 (g.outOfWindowSessionIds.includes(b.sessionId) ? " [hors fenêtre, non réservé]" : ""),
             )
             .join("\n"),
