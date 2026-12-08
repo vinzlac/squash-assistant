@@ -215,3 +215,71 @@ describe("planJobBookings — plan créneau par créneau (ADR-039)", () => {
   });
 });
 
+
+describe("planJobBookings — joueur seul à son heure (2026-12-08)", () => {
+  const SOLO_VOTES = { "18H45": [TIN], "19H30": [VINZ, MOUSS, TER] };
+  const at = (groups: BookingPlanGroup[], time: string) => lines(groups).filter((b) => b.slotTime === time);
+  const names = (b: { userId: string; partnerId?: string }) => [b.userId, b.partnerId];
+
+  it("avec un volontaire : court 4 à 18H45 au nom de Tin + Seb, puis 2 courts à 19H30 et 20H15", () => {
+    const groups = planJobBookings(rule(), "2026-12-15", SOLO_VOTES, [SEB], allCourtsFree(), null, PREFS);
+    expect(namedLines(groups)).toContain("18H45 C4 tin+seb");
+    expect(courtSlots(groups)).toEqual(["C3 19H30", "C3 20H15", "C4 18H45", "C4 19H30", "C4 20H15"]);
+    expect(Object.fromEntries(namesCount(groups))).toEqual({ tin: 2, vinz: 2, mouss: 2, ter: 2, seb: 2 });
+    expectValidNames(groups, 2);
+  });
+
+  it("sans prête-nom ni joker : Tin + un votant de 19H30 à 18H45, un seul court à 20H15", () => {
+    const groups = planJobBookings(rule(), "2026-12-15", SOLO_VOTES, [], allCourtsFree(), null, PREFS);
+    const [solo] = at(groups, "18H45");
+    expect(solo!.userId).toBe(TIN);
+    expect([VINZ, MOUSS, TER]).toContain(solo!.partnerId);
+    expect(at(groups, "19H30")).toHaveLength(2);
+    expect(at(groups, "20H15")).toHaveLength(1);
+    expectValidNames(groups, 2);
+  });
+
+  it("joker configuré, pas de prête-nom : le joker porte des lignes du groupe, jamais celle de 18H45", () => {
+    const groups = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-12-15", SOLO_VOTES, [], allCourtsFree(), null, PREFS);
+    expect(at(groups, "18H45").flatMap(names)).not.toContain(JOKER);
+    expect(courtSlots(groups)).toEqual(["C3 19H30", "C3 20H15", "C4 18H45", "C4 19H30", "C4 20H15"]);
+    expect(at(groups, "20H15").flatMap(names)).toContain(JOKER);
+    // Le joker peut porter 2 courts au même horaire : on ne vérifie ici que le plafond des autres noms.
+    for (const [id, n] of namesCount(groups)) if (id !== JOKER) expect(n).toBeLessThanOrEqual(2);
+  });
+
+  it("seul votant de la journée avec un volontaire : 2 créneaux, pas plus", () => {
+    const groups = planJobBookings(rule(), "2026-12-15", { "18H45": [TIN], "19H30": [] }, [SEB], allCourtsFree(), null, PREFS);
+    expect(namedLines(groups)).toEqual(["18H45 C4 tin+seb", "19H30 C4 tin+seb"]);
+    expect(groups.flatMap((g) => g.plan.warnings).join("\n")).not.toMatch(/min effectif non atteint/);
+  });
+
+  it("seul votant de la journée sans prête-nom : aucun court, même avec un joker", () => {
+    const groups = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-12-15", { "18H45": [TIN], "19H30": [] }, [], allCourtsFree(), null, PREFS);
+    expect(lines(groups)).toEqual([]);
+    expect(groups.flatMap((g) => g.plan.warnings).join("\n")).toMatch(/joueur seul/i);
+  });
+
+  it("heures éloignées : au plus 2 créneaux seul (son minimum), rien entre-temps", () => {
+    const far = rule({ candidateStartTimes: ["18H45", "21H00"] });
+    const groups = planJobBookings(far, "2026-12-15", { "18H45": [TIN], "21H00": [VINZ, MOUSS] }, [SEB], allCourtsFree(), null, PREFS);
+    expect(at(groups, "18H45")).toHaveLength(1);
+    expect(at(groups, "19H30")).toHaveLength(1);
+    expect(at(groups, "20H15")).toHaveLength(0);
+    expect(at(groups, "21H00").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("aucun court libre à 18H45 : créneau sauté, le groupe joue normalement ensuite", () => {
+    const slots = allCourtsFree().filter((s) => s.beginTime !== "18H45");
+    const groups = planJobBookings(rule(), "2026-12-15", SOLO_VOTES, [SEB], slots, null, PREFS);
+    expect(courtSlots(groups)).toEqual(["C3 19H30", "C3 20H15", "C4 19H30", "C4 20H15"]);
+  });
+
+  it("trois heures, un votant chacune : seul le premier créneau est solo", () => {
+    const three = rule({ candidateStartTimes: ["18H45", "19H30", "20H15"] });
+    const groups = planJobBookings(three, "2026-12-15", { "18H45": [TIN], "19H30": [VINZ], "20H15": [MOUSS] }, [SEB], allCourtsFree(), null, PREFS);
+    expect(at(groups, "18H45").flatMap(names).sort()).toEqual([SEB, TIN].sort());
+    expect(at(groups, "19H30")).toHaveLength(1);
+    expect(at(groups, "19H30").flatMap(names).sort()).toEqual([TIN, VINZ].sort());
+  });
+});

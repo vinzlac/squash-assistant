@@ -11,6 +11,10 @@ import { formatTeamrTimeFromMinutes, parseTeamrTime } from "./teamrTime.js";
  * nombre de courts (2 joueurs par court visés, 3 en rotation de dépannage) ; les noms TeamR sont
  * attribués sur l'ensemble des lignes à chaque ajout (slotNames.ts), si bien qu'un manque de
  * crédits retombe toujours sur les derniers créneaux.
+ *
+ * Joueur seul (un seul joueur réel présent au créneau, 2026-12-08) : il garde son heure et obtient
+ * un court à lui, porté par un prête-nom ou un autre votant (jamais le joker). Ce temps seul n'entre
+ * pas dans son temps de jeu effectif ; il est compté à part et plafonné à son minimum de créneaux.
  */
 
 export interface SlotPlannerInput {
@@ -125,7 +129,10 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
   const warnings: string[] = [];
   const effective = new Map<string, number>(input.arrivals.map((a) => [a.playerId, 0]));
   const arrivalMinutes = new Map(input.arrivals.map((a) => [a.playerId, minutesOf(a.voteTime)]));
-  const minMinutes = (id: string) => (input.playerPlaySlots.get(id)?.minSlots ?? 2) * SQUASH_SLOT_MINUTES;
+  const minSlots = (id: string) => input.playerPlaySlots.get(id)?.minSlots ?? 2;
+  const minMinutes = (id: string) => minSlots(id) * SQUASH_SLOT_MINUTES;
+  // Créneaux joués seul : hors temps effectif, plafonnés au minimum du joueur.
+  const soloSlots = new Map<string, number>();
   const arrivalOrder = new Map(input.arrivals.map((a, i) => [a.playerId, i]));
   const players = input.arrivals.map((a) => a.playerId);
   const playerSet = new Set(players);
@@ -166,14 +173,19 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
   for (let t = firstArrival; t <= horizon; t += SQUASH_SLOT_MINUTES) {
     const time = formatTeamrTimeFromMinutes(t);
     const present = players.filter((id) => arrivalMinutes.get(id)! <= t);
-    const needy = present.filter((id) => effective.get(id)! < minMinutes(id) && t <= arrivalMinutes.get(id)! + windowMinutes);
+    const inWindow = (id: string) => t <= arrivalMinutes.get(id)! + windowMinutes;
+    const solo = present.length === 1;
+    const needy = solo
+      ? present.filter((id) => (soloSlots.get(id) ?? 0) < minSlots(id) && inWindow(id))
+      : present.filter((id) => effective.get(id)! < minMinutes(id) && inWindow(id));
     if (needy.length === 0) {
       if (t >= lastArrival) break;
       continue;
     }
 
     const free = byTime.get(t) ?? [];
-    const maxK = Math.min(wantedCourts(needy.length, input), free.length, Math.floor(present.length / MIN_PLAYERS_PER_COURT_GROUP));
+    const courtsForPresent = solo ? 1 : Math.floor(present.length / MIN_PLAYERS_PER_COURT_GROUP);
+    const maxK = Math.min(wantedCourts(needy.length, input), free.length, courtsForPresent);
     let accepted: { courts: AvailableSlot[]; seats: Map<number, string[]>; names: ReturnType<typeof assignNames> } | null = null;
 
     for (let k = maxK; k >= 1 && !accepted; k -= 1) {
@@ -199,8 +211,7 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
     if (!accepted) {
       if (maxK >= 1 && !namesWarned) {
         namesWarned = true;
-        const fallback = jokerId ? "joker compris" : "aucun prête-nom disponible et aucun joker configuré sur la règle";
-        warnings.push(`${time} : pas assez de noms TeamR pour réserver un court (plafond de résas/jour atteint ou joueurs non réinscrits, ${fallback}).`);
+        warnings.push(solo ? soloNamesWarning(time, present[0]!) : namesWarning(time, jokerId));
       }
       // Faute de noms, rien ne s'améliorera plus tard (les crédits ne reviennent pas) ; faute de
       // court libre ou de partenaire, un créneau suivant peut encore servir.
@@ -214,7 +225,8 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
       const seated = accepted!.seats.get(slot.court)!;
       for (const id of seated) {
         playingNow.add(id);
-        effective.set(id, effective.get(id)! + effectiveMinutesPerSlot(seated.length));
+        if (solo) soloSlots.set(id, (soloSlots.get(id) ?? 0) + 1);
+        else effective.set(id, effective.get(id)! + effectiveMinutesPerSlot(seated.length));
       }
       return { court: slot.court, slot, players: seated, userId: "", partnerId: "" };
     });
@@ -228,12 +240,22 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
   }
 
   for (const id of players) {
-    const got = effective.get(id)!;
+    // Personne d'autre n'est venu : son temps seul est tout son temps de jeu.
+    const got = players.length === 1 ? (soloSlots.get(id) ?? 0) * SQUASH_SLOT_MINUTES : effective.get(id)!;
     if (got < minMinutes(id)) {
       warnings.push(`${id} : ${Math.round(got)} min de jeu effectif sur ${minMinutes(id)} visées (min effectif non atteint, faute de courts ou de noms pour réserver).`);
     }
   }
   return { slots: planned, effectiveMinutes: effective, warnings };
+}
+
+function namesWarning(time: string, jokerId: string | null): string {
+  const fallback = jokerId ? "joker compris" : "aucun prête-nom disponible et aucun joker configuré sur la règle";
+  return `${time} : pas assez de noms TeamR pour réserver un court (plafond de résas/jour atteint ou joueurs non réinscrits, ${fallback}).`;
+}
+
+function soloNamesWarning(time: string, id: string): string {
+  return `${time} : joueur seul ${id}, aucun nom disponible pour porter la réservation (ni prête-nom, ni autre joueur avec un crédit ; le joker ne porte jamais la ligne d'un joueur seul).`;
 }
 
 /** Joueurs retenus sur k courts : les plus en retard sur leur minimum d'abord, complétés au besoin par des joueurs déjà servis. */
