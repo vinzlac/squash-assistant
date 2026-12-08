@@ -1461,6 +1461,20 @@ describe("reserveAllForReal — cascade prête-noms puis joker à la réservatio
     }
   });
 
+  it("ligne solo refusée, joker aussi prête-nom : jamais le joker", async () => {
+    vi.mocked(reserveSlot).mockRejectedValue(refusal("PLAYER_BOOKING_LIMIT_REACHED", { players: [{ userId: "sub-1" }] }));
+
+    const outcome = await reserveAllForReal(deps(), [booking({ userId: "tin", partnerId: "sub-1", solo: true })], JOKER, {
+      substituteIds: ["sub-1", JOKER],
+      maxDailyReservationsPerPlayer: 2,
+    }).catch((e) => e);
+
+    expect(outcome).toBeInstanceOf(McpToolError);
+    for (const call of vi.mocked(reserveSlot).mock.calls) {
+      expect([call[1].userId, call[1].partnerId]).not.toContain(JOKER);
+    }
+  });
+
   it("même ligne sans marquage solo (plan enregistré avant le déploiement) : le joker est tenté", async () => {
     vi.mocked(reserveSlot)
       .mockRejectedValueOnce(refusal("PLAYER_BOOKING_LIMIT_REACHED", { players: [{ userId: "sub-1" }] }))

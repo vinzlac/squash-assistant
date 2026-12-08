@@ -10,12 +10,12 @@ type Booking = BookingPlanGroup["plan"]["proposedBookings"][number];
  * Réservation réelle « lignes à risque d'abord » (ADR-039 point 6). Une ligne est à risque quand
  * elle porte le nom d'un prête-nom ou du joker : leurs crédits TeamR ne sont pas connaissables à
  * l'avance (ADR-028). La ligne d'un joueur seul (`solo`) est aussi à risque : jamais portée par le
- * joker, un refus doit pouvoir déclencher un recalcul. Ces lignes sont réservées avant toutes les autres ; si l'une est refusée
- * pour un motif de joueur (quota, pas réinscrit) malgré la cascade de substitution, le plan est
- * recalculé sans le nom refusé — courts déjà tenus compris — avant qu'aucune ligne « sûre » n'ait
- * consommé de crédits. Les lignes déjà prises identiques dans le nouveau plan sont gardées, les
- * autres annulées ; une annulation qui échoue garde la ligne telle quelle. Un refus du joker ne
- * rend donc jamais le résultat pire que le plan sans joker.
+ * joker, un refus doit pouvoir déclencher un recalcul. Ces lignes sont réservées avant toutes les
+ * autres ; si l'une est refusée pour un motif de joueur (quota, pas réinscrit) malgré la cascade de
+ * substitution, le plan est recalculé sans le nom refusé — courts déjà tenus compris — avant
+ * qu'aucune ligne « sûre » n'ait consommé de crédits. Les lignes déjà prises identiques dans le
+ * nouveau plan sont gardées, les autres annulées ; une annulation qui échoue garde la ligne telle
+ * quelle. Un refus du joker ne rend donc jamais le résultat pire que le plan sans joker.
  */
 export interface RiskyFirstDeps {
   reserveLines: (lines: Booking[]) => Promise<LinesOutcome>;
@@ -108,7 +108,8 @@ async function reconcile(deps: RiskyFirstDeps, next: BookingPlanGroup[], held: H
 }
 
 export async function reserveRiskyFirst(deps: RiskyFirstDeps, input: RiskyFirstInput): Promise<RiskyFirstOutcome> {
-  const isRisky = (b: Booking) => b.solo === true || [b.userId, b.partnerId].some((id) => !!id && input.riskyNameIds.has(id));
+  const isRisky = (b: Booking) =>
+    b.solo === true || [b.userId, b.partnerId].some((id) => !!id && input.riskyNameIds.has(id));
   const hourOf = (groups: BookingPlanGroup[], sessionId: string) =>
     groups.find((g) => g.plan.proposedBookings.some((b) => b.sessionId === sessionId))?.startTime ?? "";
   const membersOf = (gs: BookingPlanGroup[], sessionId: string) => [

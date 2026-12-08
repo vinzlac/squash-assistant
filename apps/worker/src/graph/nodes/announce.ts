@@ -243,10 +243,12 @@ export async function reserveLines(
   };
 
   for (const b of proposedBookings) {
+    // Règle du 2026-12-08 : le joker ne porte jamais la ligne d'un joueur seul, même s'il est
+    // aussi prête-nom ; seuls les autres prête-noms restent permis.
     const availableSubstitutes = (options.substituteIds ?? []).filter(
-      (id) => (dailyCounts.get(id) ?? 0) < maxDaily && !credits.exhausted.has(id),
+      (id) =>
+        (dailyCounts.get(id) ?? 0) < maxDaily && !credits.exhausted.has(id) && !(b.solo && id === jokerBookerId),
     );
-    // Règle du 2026-12-08 : le joker ne porte jamais la ligne d'un joueur seul, seuls les prête-noms restent permis.
     const lineJoker = b.solo ? null : jokerBookerId;
     const err = await reserveOneForReal(deps, b, lineJoker, availableSubstitutes, substitutions, credits, booked);
     if (err === undefined) {
