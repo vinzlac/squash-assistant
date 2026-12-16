@@ -27,6 +27,7 @@ import { pinBestEffort } from "../pinning.js";
 import { getJobRunById, setJobRunAnnounceInfo } from "../../jobRuns.js";
 import { publishFinalRoster } from "../../roster/finalRoster.js";
 import { resolvePlayerIdsInText } from "../formatWarning.js";
+import { HOLDER_TOKEN_WARNING_MARK } from "../../planning/slotPlanner.js";
 import { sendTelegramMessage } from "../../telegram/telegram.js";
 import { emitEvent, withEventLogging } from "../emitEvent.js";
 import type { GraphDependencies } from "../dependencies.js";
@@ -616,6 +617,9 @@ export function buildVoteBookingSynthesis(
   // Les notes du moteur de plan citent les joueurs par id : on les résout ici (cf. bookSlots.ts).
   const humanize = (text: string): string => resolvePlayerIdsInText(text, memberNames);
   const failureBySession = new Map(reservationFailures.map((f) => [f.sessionId, f]));
+  // La synthèse part après la réservation : l'avertissement D4 (« avant la réservation ») y serait périmé.
+  const planWarningsAfterBooking = (g: BookingPlanGroup): string[] =>
+    g.plan.warnings.filter((w) => !w.startsWith(HOLDER_TOKEN_WARNING_MARK));
 
   const votedTimes = bookingRule.candidateStartTimes.filter(
     (time) => (confirmedPlayerIdsByTime[time] ?? []).length > 0,
@@ -635,7 +639,7 @@ export function buildVoteBookingSynthesis(
   const groupsBlock = bookingPlanGroups
     .map((g) => {
       if (g.plan.proposedBookings.length === 0) {
-        const reason = humanize(g.plan.warnings.join(" ")) || "aucun détail disponible";
+        const reason = humanize(planWarningsAfterBooking(g).join(" ")) || "aucun détail disponible";
         return `• ${g.startTime} : rien réservé — ${reason}`;
       }
       const bookedList = g.plan.proposedBookings
@@ -646,7 +650,8 @@ export function buildVoteBookingSynthesis(
             }`,
         )
         .join(", ");
-      const warningsSuffix = g.plan.warnings.length > 0 ? ` — ${humanize(g.plan.warnings.join(" "))}` : "";
+      const warnings = planWarningsAfterBooking(g);
+      const warningsSuffix = warnings.length > 0 ? ` — ${humanize(warnings.join(" "))}` : "";
       return `• ${g.startTime} : ${bookedList}${warningsSuffix}`;
     })
     .join("\n");

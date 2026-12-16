@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookingRule } from "@squash-assistant/db/schema";
 import type { GraphDependencies } from "../dependencies.js";
 import type { BookingPlanGroup, PipelineStateType } from "../state.js";
+import { HOLDER_TOKEN_WARNING_MARK } from "../../planning/slotPlanner.js";
 
 function group(overrides: Partial<BookingPlanGroup> = {}): BookingPlanGroup {
   return {
@@ -460,6 +461,27 @@ describe("buildVoteBookingSynthesis", () => {
     expect(text).toContain("vincent, stephane");
     expect(text).toContain("18H45");
     expect(text).toContain("court 4");
+  });
+
+  it("synthèse après réservation : pas d'avertissement D4 périmé", () => {
+    const d4 = `${HOLDER_TOKEN_WARNING_MARK}vincent n'a pas de token TeamR (lignes de 18H45) : il doit se connecter une fois sur resa-squash avant la réservation.`;
+    const base = group();
+    const withLines = group({ plan: { ...base.plan, warnings: [d4, "Note ordinaire du plan."] } });
+    const withoutLines = group({
+      startTime: "19H30",
+      plan: { ...base.plan, proposedBookings: [], warnings: [d4, "Aucun court disponible."] },
+    });
+
+    const text = buildVoteBookingSynthesis(
+      rule({ candidateStartTimes: ["18H45", "19H30"] }),
+      "2026-07-21",
+      { "18H45": ["vincent", "stephane"] },
+      [withLines, withoutLines],
+    );
+
+    expect(text).not.toContain("Token TeamR");
+    expect(text).toContain("Note ordinaire du plan.");
+    expect(text).toContain("Aucun court disponible.");
   });
 
   it("explique pourquoi une heure n'a rien réservé, via plan.warnings", () => {

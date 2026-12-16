@@ -12,6 +12,13 @@ import { formatTeamrTimeFromMinutes, parseTeamrTime } from "./teamrTime.js";
  * attribués sur l'ensemble des lignes à chaque ajout (slotNames.ts), si bien qu'un manque de
  * crédits retombe toujours sur les derniers créneaux.
  *
+ * Token du joueur principal (D2/D4, 2026-12-16) : TeamR n'accepte une réservation qu'au nom d'un
+ * joueur principal qui a un token. À nombre de courts égal, on tente d'abord les noms contraints
+ * (un porteur de token par ligne, sans puis avec joker), puis sans contrainte (sans puis avec
+ * joker) : jamais un court de moins à cause de la contrainte. Le repli est collant : une fois
+ * accepté sans contrainte, plus aucune recherche contrainte. Les joueurs principaux restés sans
+ * token sur le plan final donnent un avertissement chacun (`HOLDER_TOKEN_WARNING_MARK`).
+ *
  * Joueur seul (un seul joueur réel présent au créneau, 2026-12-08) : il garde son heure et obtient
  * un court à lui, porté par un prête-nom ou un autre votant (jamais le joker). Ce temps seul n'entre
  * pas dans son temps de jeu effectif ; il est compté à part et plafonné à son minimum de créneaux.
@@ -61,7 +68,29 @@ export interface SlotPlan {
   slots: PlannedSlot[];
   effectiveMinutes: Map<string, number>;
   warnings: string[];
+  /**
+   * Vrai seulement si la liste des tokens est connue et qu'aucun repli n'a été pris : tous les noms
+   * finaux viennent alors d'une recherche contrainte. Faux pour une liste `null`, après un repli et
+   * pour un plan sans joueur. Lu par `lineWarnings` (slotPlanGroups.ts) pour choisir le motif d'une note.
+   */
+  holderTokenEnforced: boolean;
 }
+
+/** Début des avertissements D4 : `toBookingPlanGroups` les classe en notes générales, `announce` les écarte de la synthèse. */
+export const HOLDER_TOKEN_WARNING_MARK = "⚠️ Token TeamR : ";
+
+interface NamingMode {
+  enforceHolderToken: boolean;
+  withJoker: boolean;
+}
+
+/** D4 : à nombre de courts égal, la contrainte du token passe avant le joker, le joker avant le repli. */
+const NAMING_MODES: readonly NamingMode[] = [
+  { enforceHolderToken: true, withJoker: false },
+  { enforceHolderToken: true, withJoker: true },
+  { enforceHolderToken: false, withJoker: false },
+  { enforceHolderToken: false, withJoker: true },
+];
 
 function minutesOf(time: string): number {
   return parseTeamrTime(time) ?? 0;
@@ -154,16 +183,16 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
   const playerCredits = new Map(
     players.map((id) => [id, input.nameBlockedIds.has(id) || input.excludedBookerIds.has(id) ? 0 : input.maxDailyReservationsPerPlayer]),
   );
-  const pool = (withJoker: boolean): NamePool => ({
+  const pool = (mode: NamingMode): NamePool => ({
     playerCredits,
     lenders: lenders.map((id) => ({ id, credits: input.maxDailyReservationsPerPlayer })),
-    jokerId: withJoker ? jokerId : null,
+    jokerId: mode.withJoker ? jokerId : null,
     priorityBookers: input.priorityBookers,
     bookableHolderIds: input.bookableHolderIds,
-    enforceHolderToken: false,
+    enforceHolderToken: mode.enforceHolderToken,
   });
 
-  if (players.length === 0) return { slots: [], effectiveMinutes: effective, warnings };
+  if (players.length === 0) return { slots: [], effectiveMinutes: effective, warnings, holderTokenEnforced: false };
 
   const byTime = slotsByTime(input.availableSlots);
   const firstArrival = Math.min(...arrivalMinutes.values());
@@ -174,6 +203,8 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
   const planned: PlannedSlot[] = [];
   const lines: LineToName[] = [];
   let usesJoker = false;
+  // Collant : vrai tant que tous les noms acceptés viennent d'une recherche contrainte.
+  let holderTokenEnforced = input.bookableHolderIds !== null;
   let namesWarned = false;
   let previousCourtOf = new Map<string, number>();
 
@@ -203,13 +234,16 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
         ...lines,
         ...courts.map((c) => ({ slotTime: time, onCourt: seats.get(c.court)!, present })),
       ];
-      const jokerModes: boolean[] = usesJoker ? [true] : [false, true];
-      for (const withJoker of jokerModes) {
-        if (withJoker && !jokerId) continue;
-        const names = assignNames(candidate, pool(withJoker));
+      const modes = NAMING_MODES.filter(
+        (m) => (!m.enforceHolderToken || holderTokenEnforced) && (m.withJoker ? jokerId !== null : !usesJoker),
+      );
+      for (const mode of modes) {
+        const names = assignNames(candidate, pool(mode));
         if (names) {
           accepted = { courts, seats, names };
-          usesJoker = withJoker;
+          usesJoker = mode.withJoker;
+          // Seule une solution acceptée sans contrainte fait passer en repli.
+          holderTokenEnforced = mode.enforceHolderToken;
           break;
         }
       }
@@ -253,7 +287,24 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
       warnings.push(`${id} : ${Math.round(got)} min de jeu effectif sur ${minMinutes(id)} visées (min effectif non atteint, faute de courts ou de noms pour réserver).`);
     }
   }
-  return { slots: planned, effectiveMinutes: effective, warnings };
+  warnings.push(...holderTokenWarnings(planned, input.bookableHolderIds));
+  return { slots: planned, effectiveMinutes: effective, warnings, holderTokenEnforced };
+}
+
+/** Un avertissement par joueur principal sans token, avec les heures de ses lignes ; `[]` si la liste est inconnue. */
+function holderTokenWarnings(planned: readonly PlannedSlot[], holders: ReadonlySet<string> | null): string[] {
+  if (holders === null) return [];
+  const hoursByUser = new Map<string, string[]>();
+  for (const slot of planned) {
+    for (const c of slot.courts) {
+      if (holders.has(c.userId)) continue;
+      hoursByUser.set(c.userId, [...(hoursByUser.get(c.userId) ?? []), slot.time]);
+    }
+  }
+  return [...hoursByUser].map(
+    ([id, hours]) =>
+      `${HOLDER_TOKEN_WARNING_MARK}${id} n'a pas de token TeamR (lignes de ${hours.join(", ")}) : il doit se connecter une fois sur resa-squash avant la réservation.`,
+  );
 }
 
 function namesWarning(time: string, jokerId: string | null): string {

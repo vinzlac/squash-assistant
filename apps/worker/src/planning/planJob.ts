@@ -130,5 +130,6 @@ export function planJobBookings(
     plan,
     lenderIds: new Set(lenderIds),
     nameBlockedIds: unregisteredPlayerIds,
+    bookableHolderIds: playSlotsOptions?.bookableHolderIds ?? null,
   });
 }

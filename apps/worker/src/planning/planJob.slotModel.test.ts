@@ -4,6 +4,7 @@ import type { AvailableSlot } from "./courtAssignment.js";
 import type { BookingRule } from "../config.js";
 import type { BookingPlanGroup } from "../graph/state.js";
 import { countUnbookedConfirmedPlayers } from "../graph/unbookedPlayers.js";
+import { HOLDER_TOKEN_WARNING_MARK } from "./slotPlanner.js";
 
 // ADR-039 : plan créneau par créneau, scénario réel du mardi 2026-11-10 (job 3c01d13f).
 const VINZ = "vinz";
@@ -347,5 +348,95 @@ describe("planJobBookings — liste des tokens (2026-12-16)", () => {
     const withNull = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, { ...PREFS, bookableHolderIds: null });
     const without = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, PREFS);
     expect(namedLines(withNull)).toEqual(namedLines(without));
+  });
+
+  const HOLDERS = new Set(["api-user", MOUSS]);
+  const TOKEN_NOTE = "aucun joueur du court n'a de token TeamR";
+  const allWarnings = (groups: BookingPlanGroup[]) => groups.flatMap((g) => g.plan.warnings);
+  const d4Warnings = (groups: BookingPlanGroup[]) => allWarnings(groups).filter((w) => w.startsWith(HOLDER_TOKEN_WARNING_MARK));
+  const lineNotes = (groups: BookingPlanGroup[]) => allWarnings(groups).filter((w) => !w.startsWith(HOLDER_TOKEN_WARNING_MARK));
+  const D4_TAIL = " : il doit se connecter une fois sur resa-squash avant la réservation.";
+
+  it("liste connue : mêmes courts que sans liste", () => {
+    const groups = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, { ...PREFS, bookableHolderIds: HOLDERS });
+    expect(courtSlots(groups)).toEqual(["C3 19H30", "C3 20H15", "C4 18H45", "C4 19H30", "C4 20H15"]);
+  });
+
+  it("orientation sur le plan validé", () => {
+    const groups = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, { ...PREFS, bookableHolderIds: HOLDERS });
+    // Contrainte infaisable à 19H30 (deux courts pour un seul porteur) : repli, puis noms d'ADR-039 orientés.
+    expect(namedLines(groups)).toEqual([
+      "18H45 C4 mouss+vinz",
+      "19H30 C3 tin+seb",
+      "19H30 C4 vinz+ter",
+      "20H15 C3 tin+seb",
+      "20H15 C4 mouss+ter",
+    ]);
+  });
+
+  it("avertissements D4 calculés sur le plan final", () => {
+    const groups = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, { ...PREFS, bookableHolderIds: HOLDERS });
+    const warnings = d4Warnings(groups).sort();
+    expect(warnings).toEqual([
+      `${HOLDER_TOKEN_WARNING_MARK}tin n'a pas de token TeamR (lignes de 19H30, 20H15)${D4_TAIL}`,
+      `${HOLDER_TOKEN_WARNING_MARK}vinz n'a pas de token TeamR (lignes de 19H30)${D4_TAIL}`,
+    ]);
+    for (const w of warnings) {
+      const [, id, hours] = /^.*?TeamR : (\S+) n'a pas de token TeamR \(lignes de ([^)]*)\)/.exec(w)!;
+      const own = lines(groups).filter((b) => b.userId === id).map((b) => b.slotTime);
+      expect(hours!.split(", ")).toEqual(own);
+    }
+  });
+
+  it("lignes D4 hors lot à risque", () => {
+    const groups = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, { ...PREFS, bookableHolderIds: HOLDERS });
+    const allowed = ["sessionId", "userId", "partnerId", "startDate", "court", "slotTime", "slotEndTime", "groupId"];
+    for (const b of lines(groups)) expect(Object.keys(b).filter((k) => !allowed.includes(k))).toEqual([]);
+  });
+
+  it("prête-nom choisi pour son token : motif « pas de token », pas « plafond »", () => {
+    const votes = { "18H45": [VINZ, MOUSS] };
+    const constrained = planJobBookings(rule(), "2026-11-10", votes, [SEB], allCourtsFree(), null, { ...PREFS, bookableHolderIds: new Set(["api-user", SEB]) });
+    const sebLine = lines(constrained).find((b) => b.userId === SEB || b.partnerId === SEB)!;
+    expect(sebLine.slotTime).toBe("18H45");
+    const notes = lineNotes(constrained);
+    expect(notes).toContain(`Court ${sebLine.court} (18H45) : ${TOKEN_NOTE} — réservation au nom du prête-nom seb.`);
+    expect(notes.some((w) => w.includes("plafond"))).toBe(false);
+
+    const unknown = planJobBookings(rule(), "2026-11-10", votes, [SEB], allCourtsFree(), null, { ...PREFS, bookableHolderIds: null });
+    expect(lines(unknown).some((b) => b.userId === SEB || b.partnerId === SEB)).toBe(false);
+    expect(allWarnings(unknown).some((w) => w.includes("token"))).toBe(false);
+  });
+
+  it("scénario du 2026-11-10 : notes de prête-nom inchangées (plan terminé en repli)", () => {
+    const withList = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, { ...PREFS, bookableHolderIds: HOLDERS });
+    const without = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, PREFS);
+    expect(lineNotes(withList).filter((w) => w.includes("prête-nom"))).toEqual(lineNotes(without).filter((w) => w.includes("prête-nom")));
+    expect(allWarnings(withList).some((w) => w.includes(TOKEN_NOTE))).toBe(false);
+  });
+
+  describe("plafond atteint, plan non contraint de bout en bout (I-2)", () => {
+    const P3 = { defaults: { defaultMinPlaySlots: 3, defaultMaxPlaySlots: 3 }, overrides: new Map() };
+    const votes = { "18H45": [VINZ, MOUSS] };
+
+    it("joker dans la liste, plafond atteint : motif « plafond », pas « token »", () => {
+      const withList = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", votes, [], allCourtsFree(), null, { ...P3, bookableHolderIds: new Set(["api-user", JOKER]) });
+      const unknown = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", votes, [], allCourtsFree(), null, { ...P3, bookableHolderIds: null });
+      const notes = lineNotes(withList);
+      expect(notes.some((w) => w.includes("réservation au nom du joker joshua") && w.includes("plafond 2 résas/jour"))).toBe(true);
+      expect(notes.some((w) => w.includes(TOKEN_NOTE))).toBe(false);
+      expect(notes).toEqual(lineNotes(unknown));
+    });
+
+    it("prête-nom avec token nommé après le repli : motif « plafond »", () => {
+      const groups = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", votes, [SEB], allCourtsFree(), null, { ...P3, bookableHolderIds: new Set(["api-user", SEB]) });
+      expect(namedLines(groups)).toEqual(["18H45 C4 vinz+mouss", "19H30 C4 seb+vinz", "20H15 C4 seb+mouss"]);
+      const sebNotes = lineNotes(groups).filter((w) => w.includes("réservation au nom du prête-nom seb"));
+      expect(sebNotes.length).toBeGreaterThan(0);
+      for (const w of sebNotes) {
+        expect(w).toContain("plafond 2 résas/jour");
+        expect(w).not.toContain(TOKEN_NOTE);
+      }
+    });
   });
 });

@@ -326,6 +326,28 @@ describe("createBookSlotsNode — résumé Telegram", () => {
     }
   });
 
+  it("avertissement D4 dans le message du plan (liste connue)", async () => {
+    vi.mocked(getJobRunById).mockResolvedValue({ auto: false } as never);
+    listMyReservationsOnDateMock.mockResolvedValue({ userId: "api", reservations: [] });
+    listBookableHoldersMock.mockResolvedValue({ userIds: ["api"] });
+
+    await createBookSlotsNode(deps())(stateForSummary());
+
+    const message = vi.mocked(sendTelegramMessage).mock.calls[0]![1] as string;
+    expect(message).toContain(
+      "⚠️ Token TeamR : Vincent Lacoste n'a pas de token TeamR (lignes de 18H45, 19H30) : il doit se connecter une fois sur resa-squash avant la réservation.",
+    );
+  });
+
+  it("aucun avertissement D4 avec une liste inconnue", async () => {
+    vi.mocked(getJobRunById).mockResolvedValue({ auto: false } as never);
+
+    await createBookSlotsNode(deps())(stateForSummary());
+
+    const message = vi.mocked(sendTelegramMessage).mock.calls[0]![1] as string;
+    expect(message).not.toContain("Token TeamR");
+  });
+
   it("job manuel : garde l'invite dry-run habituelle", async () => {
     vi.mocked(getJobRunById).mockResolvedValue({ auto: false } as never);
 
