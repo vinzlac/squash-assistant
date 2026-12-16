@@ -36,6 +36,7 @@ import { SUBSTITUTE_VOLUNTEER_POLL_OPTION } from "./pollQuestion.js";
 import { publicVoterName } from "./registrationRecap.js";
 import { computeJobPlan } from "../computeJobPlan.js";
 import { reserveRiskyFirst } from "../riskyFirstReservation.js";
+import { noTokenLabel, resolveNoTokenFailures } from "../noTokenFailures.js";
 import type { BookingPlanGroup, PipelineStateType, ReservationFailure, UnresolvedVoter } from "../state.js";
 import { playerMessageName } from "@squash-assistant/db/playerLabel";
 
@@ -50,6 +51,9 @@ const REFUSAL_LABELS: Record<string, string> = {
   PLAYER_NOT_REGISTERED: "joueur pas réinscrit pour la saison",
   PLAYER_BOOKING_LIMIT_REACHED: "quota de réservations TeamR atteint",
   SLOT_ALREADY_BOOKED: "créneau déjà pris",
+  TEAMR_UNAVAILABLE: "TeamR indisponible au moment de la réservation",
+  PLAYERS_NOT_ALLOWED:
+    "réservation refusée : la clé API de squash-assistant n'a pas le rôle POWER_USER/ADMIN sur resa-squash",
 };
 const GENERIC_REFUSAL_LABEL = "erreur technique, contactez l'organisateur";
 
@@ -58,13 +62,18 @@ const GENERIC_REFUSAL_LABEL = "erreur technique, contactez l'organisateur";
  * transmis par resa-squash quand il existe (« X a utilisé tous ses crédits… »), sinon un
  * libellé du code de refus, sinon un motif générique. Le texte brut (`rawError`) ne sert qu'à
  * Telegram / la DB / l'UI — il ne doit jamais atteindre les joueurs (règles fonctionnelles §6).
+ *
+ * Synchrone et sans annuaire : pour `NO_TEAMR_TOKEN_FOR_USER` le libellé cite `holderId` (l'id du
+ * joueur principal refusé) ; `announce` le réécrit avec le pseudo (`resolveNoTokenFailures`).
  */
-function describeRefusal(err: unknown): Pick<ReservationFailure, "reason" | "message" | "rawError"> {
+function describeRefusal(err: unknown, holderId: string): Pick<ReservationFailure, "reason" | "message" | "rawError"> {
   const rawError = err instanceof Error ? err.message : String(err);
   if (!(err instanceof McpToolError)) return { reason: null, message: GENERIC_REFUSAL_LABEL, rawError };
   const teamr = err.details.teamr as { message?: unknown } | undefined;
   const teamrMessage = typeof teamr?.message === "string" ? teamr.message.trim() : "";
-  const label = err.reason ? REFUSAL_LABELS[err.reason] : undefined;
+  const label = err.reason === NO_TEAMR_TOKEN_FOR_USER
+    ? noTokenLabel(holderId)
+    : err.reason ? REFUSAL_LABELS[err.reason] : undefined;
   return { reason: err.reason, message: teamrMessage || label || GENERIC_REFUSAL_LABEL, rawError };
 }
 
@@ -268,7 +277,7 @@ export async function reserveLines(
       slotEndTime: b.slotEndTime,
       userId: b.userId,
       partnerId: b.partnerId ?? null,
-      ...describeRefusal(err),
+      ...describeRefusal(err, b.userId),
     });
   }
 
@@ -807,6 +816,8 @@ export function createAnnounceNode(deps: GraphDependencies) {
       async () => {
         let jokerSubstitutions: JokerSubstitution[] = [];
         let reservationFailures: ReservationFailure[] = [];
+        // Pseudos des joueurs principaux refusés faute de token, résolus une seule fois.
+        let noTokenNames: string[] = [];
         if (realBooking) {
           try {
             const jokerId = await resolveLiveJokerBookerId(deps, bookingRule);
@@ -835,6 +846,14 @@ export function createAnnounceNode(deps: GraphDependencies) {
               },
               { groups, riskyNameIds: new Set([...substituteIds, ...(jokerId ? [jokerId] : [])]) },
             );
+            const loadNames = async (ids: readonly string[]): Promise<Record<string, string>> =>
+              completeNamesOutsideGroup(
+                deps.resaSquash,
+                await fetchMemberNames(deps.resaSquash, bookingRule.resaSquashGroupId).catch(() => ({}) as Record<string, string>),
+                [...ids],
+              );
+            const named = await resolveNoTokenFailures(result.failures, loadNames);
+            noTokenNames = named.noTokenNames;
             if (result.booked.length === 0 && result.failures.length > 0) throw result.firstError;
             if (result.groups !== groups) {
               replanned = true;
@@ -845,7 +864,7 @@ export function createAnnounceNode(deps: GraphDependencies) {
             }
             groups = result.groups;
             jokerSubstitutions = result.substitutions;
-            reservationFailures = result.failures;
+            reservationFailures = named.failures;
           } catch (err) {
             // Silence WhatsApp total sinon en cas d'échec réel (bug réel 2026-08-26, ex.
             // reserve_slot rejeté par resa-squash avec "noCredits") : reserveAllForReal lève
@@ -876,7 +895,7 @@ export function createAnnounceNode(deps: GraphDependencies) {
             const label = (userId: string): string => names[userId] ?? userId;
             await sendTelegramMessage(
               deps.telegram,
-              `[${bookingRule.name ?? bookingRule.id}] Joker utilisé pour le ${targetDate} :\n` +
+              `[${bookingRule.name ?? bookingRule.id}] Substitutions pour le ${targetDate} :\n` +
                 jokerSubstitutions.map((sub) => `  • ${formatSubstitution(sub, label)}`).join("\n"),
             ).catch(() => {});
           }
@@ -1000,8 +1019,12 @@ export function createAnnounceNode(deps: GraphDependencies) {
       },
     );
 
-    // Canal organisateur : le code de refus et le texte brut, utiles pour agir (ADR-016).
-    const telegramFailures = formatFailuresBlock(outcome.reservationFailures, (f) => `${f.reason ?? "?"} — ${f.rawError}`);
+    // Canal organisateur : le code de refus, son libellé puis le texte brut resa-squash, utiles pour
+    // agir (ADR-016). Le texte brut cite le joueur en « Prénom Nom » : accepté sur ce canal (D7).
+    const telegramFailures = formatFailuresBlock(
+      outcome.reservationFailures,
+      (f) => `${f.reason ?? "?"} — ${f.message}\n    ${f.rawError}`,
+    );
     const rosterNotSent = outcome.rosterSent === false ? " (roster non envoyé, nouvel essai par le tick)" : "";
     await sendTelegramMessage(
       deps.telegram,
