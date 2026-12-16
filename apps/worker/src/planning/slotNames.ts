@@ -17,8 +17,9 @@
  * principal qui a un token (`bookableHolderIds`). Mode contraint (`enforceHolderToken`) : une paire
  * n'est retenue que si l'un des deux noms, hors joker, porte un token. Dans tous les modes, une
  * fois la recherche terminée, une ligne dont le joueur principal n'a pas de token et dont le
- * partenaire en a un est inversée (avant l'ordre des `priorityBookers`, qui n'y change rien). Le
- * joker reste toujours partenaire, même avec un token. Liste `null` : comportement inchangé.
+ * partenaire en a un est inversée : l'orientation l'emporte sur l'ordre des `priorityBookers`
+ * (appliqué pendant la recherche, donc avant elle). Le joker reste toujours partenaire, même avec
+ * un token. Liste `null` : comportement inchangé.
  */
 
 export interface LineToName {
@@ -188,7 +189,7 @@ export function assignNames(lines: readonly LineToName[], pool: NamePool): Named
 
   // Le porteur de token devient joueur principal ; le joker reste partenaire.
   const orient = (line: NamedLine): NamedLine =>
-    holders !== null && !holders.has(line.userId) && line.partnerId !== pool.jokerId && holders.has(line.partnerId)
+    !carriesToken(line.userId) && carriesToken(line.partnerId)
       ? { userId: line.partnerId, partnerId: line.userId }
       : line;
   return search(0) ? result.map(orient) : null;

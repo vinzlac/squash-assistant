@@ -76,6 +76,17 @@ describe("assignNames — joueur principal avec token (2026-12-16)", () => {
     ]);
   });
 
+  it("orientation : les deux ont un token, la ligne est inchangée", () => {
+    expect(assignNames([PAIR], pool({ bookableHolderIds: holdersOf("vinz", "mouss") }))).toEqual([
+      { userId: "vinz", partnerId: "mouss" },
+    ]);
+  });
+
+  it("ligne solo : un prête-nom avec token devient joueur principal", () => {
+    const p = pool({ lenders: [{ id: "seb", credits: 2 }], bookableHolderIds: holdersOf("seb") });
+    expect(assignNames([SOLO], p)).toEqual([{ userId: "seb", partnerId: "tin" }]);
+  });
+
   it("réservataire prioritaire sans token, partenaire avec token : inversés", () => {
     const line: LineToName = { slotTime: "18H45", onCourt: ["mouss", "vinz"], present: ["mouss", "vinz"] };
     const input = { priorityBookers: ["vinz"] };
