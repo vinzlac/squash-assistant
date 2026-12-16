@@ -57,7 +57,9 @@ function refusedNames(outcome: LinesOutcome, lines: Booking[], riskyNameIds: Rea
   return names;
 }
 
-const sameNames = (a: Booking, b: Pick<Booking, "userId" | "partnerId">) => a.userId === b.userId && a.partnerId === b.partnerId;
+/** Mêmes deux joueurs, quel que soit leur rôle : l'orientation peut changer d'un instantané de la liste des titulaires à l'autre. */
+const sameNames = (a: Booking, b: Pick<Booking, "userId" | "partnerId">) =>
+  (a.userId === b.userId && a.partnerId === b.partnerId) || (a.userId === b.partnerId && a.partnerId === b.userId);
 
 const byTime = (a: Booking, b: Booking) => (parseTeamrTime(a.slotTime) ?? 0) - (parseTeamrTime(b.slotTime) ?? 0) || a.court - b.court;
 

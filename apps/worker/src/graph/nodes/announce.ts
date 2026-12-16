@@ -23,7 +23,7 @@ import { identifyCreditHolder, refusedPlayerName, type NameCandidate } from "../
 import { formatMergedCourtSlots, mergeContiguousSlotsByCourt } from "../slotMerge.js";
 import { sendBookingQrCodes } from "../bookingQr.js";
 import { countUnbookedConfirmedPlayers, reservedBookings } from "../unbookedPlayers.js";
-import { buildAnnounceNotes, noTokenLine } from "../announceNotes.js";
+import { buildAnnounceNotes, noTokenParagraph } from "../announceNotes.js";
 import { pinBestEffort } from "../pinning.js";
 import { getJobRunById, setJobRunAnnounceInfo } from "../../jobRuns.js";
 import { publishFinalRoster } from "../../roster/finalRoster.js";
@@ -696,7 +696,7 @@ export function buildAnnounceTitle(realBooking: boolean, mergedSlotCount: number
 /** Message WhatsApp quand aucune ligne n'a pu être réservée — générique, jamais le texte brut. */
 export function buildTotalFailureMessage(targetDate: string, noTokenNames: readonly string[] = []): string {
   const generic = `⚠️ Échec de la réservation du ${targetDate} : aucun court n'a été réservé. Contactez l'organisateur.`;
-  return noTokenNames.length > 0 ? `${generic}\n\n${noTokenLine(noTokenNames)}` : generic;
+  return `${generic}${noTokenParagraph(noTokenNames)}`;
 }
 
 export type BookingMessageVariant = "confirmation" | "start-reminder";
@@ -871,8 +871,10 @@ export function createAnnounceNode(deps: GraphDependencies) {
             // reserve_slot rejeté par resa-squash avec "noCredits") : reserveAllForReal lève
             // avant tout envoi WhatsApp, et le rollback (best-effort) annule les résas déjà
             // faites du même lot — le groupe ne voyait ni confirmation ni erreur. Message
-            // volontairement générique (pas le texte brut de l'erreur, réservé à Telegram
-            // via withEventLogging/le scheduler) — un joueur n'a pas besoin du détail technique.
+            // générique (pas le texte brut de l'erreur, réservé à Telegram via
+            // withEventLogging/le scheduler) — un joueur n'a pas besoin du détail technique. Seule
+            // exception : la ligne « doit se connecter » avec les pseudos des joueurs sans token
+            // TeamR (D6), la seule raison de refus qu'un joueur peut corriger lui-même.
             await sendMessage(
               deps.huddleBot.client,
               notifyJid,

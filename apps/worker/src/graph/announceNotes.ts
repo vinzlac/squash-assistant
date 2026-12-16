@@ -39,6 +39,11 @@ export function noTokenLine(names: readonly string[]): string {
   return `⚠️ ${names.join(", ")} ${names.length > 1 ? "doivent" : "doit"} se connecter une fois sur resa-squash.`;
 }
 
+/** Paragraphe `\n\n<ligne>` à accoler à un message, ou chaîne vide quand personne n'est concerné. */
+export function noTokenParagraph(names: readonly string[]): string {
+  return names.length > 0 ? `\n\n${noTokenLine(names)}` : "";
+}
+
 /**
  * Notes ajoutées sous les courts de l'annonce, selon le destinataire. Le groupe des joueurs ne
  * reçoit que la raison du manque (`buildShortageNote`) ; le détail « Non réservé » par créneau et le
@@ -61,7 +66,7 @@ export function buildAnnounceNotes(input: {
     // Raisons de manque de prête-noms : un refus sans token n'en est pas un.
     missingSubstituteCount: failures.filter((f) => isReplanReason(f.reason)).length,
   });
-  const tokenNote = noTokenNames.length > 0 ? `\n\n${noTokenLine(noTokenNames)}` : "";
+  const tokenNote = noTokenParagraph(noTokenNames);
   if (toPlayersGroup) return { failuresNote: "", capacityNote: `${shortage}${tokenNote}` };
   const unplaced =
     unplacedPlayerCount > 0 ? `\n\n⚠️ ${unplacedPlayerCount} joueur(s) n'ont pas pu être réservé(s) cette semaine.` : "";
