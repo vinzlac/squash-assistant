@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SUBSTITUTE_VOLUNTEER_POLL_OPTION } from "./nodes/pollQuestion.js";
-import { buildAnnounceNotes, buildShortageNote } from "./announceNotes.js";
+import { buildAnnounceNotes, buildShortageNote, noTokenLine } from "./announceNotes.js";
 import type { ReservationFailure, UnresolvedVoter } from "./state.js";
 
 const failure = (overrides: Partial<ReservationFailure> = {}): ReservationFailure => ({
@@ -78,6 +78,16 @@ describe("buildAnnounceNotes", () => {
     expect(notes.capacityNote).toBe("\n\n⚠️ Tous les créneaux n'ont pas pu être réservés.");
   });
 
+  it("refus sans token : pas compté comme prête-nom manquant", () => {
+    const notes = buildAnnounceNotes({
+      ...base,
+      toPlayersGroup: true,
+      failures: [failure({ reason: "NO_TEAMR_TOKEN_FOR_USER" })],
+      unresolvedVoters: [],
+    });
+    expect(notes.capacityNote).toBe("\n\n⚠️ Tous les créneaux n'ont pas pu être réservés.");
+  });
+
   it("autre groupe (test) : garde le détail par créneau et le compteur de joueurs", () => {
     const notes = buildAnnounceNotes({ ...base, toPlayersGroup: false });
     expect(notes.failuresNote).toBe(base.failuresBlock);
@@ -94,5 +104,41 @@ describe("buildAnnounceNotes", () => {
       failuresBlock: "",
     });
     expect(notes).toEqual({ failuresNote: "", capacityNote: "" });
+  });
+
+  it("phrase « doit se connecter » après la note de manque, groupe des joueurs", () => {
+    const notes = buildAnnounceNotes({
+      toPlayersGroup: true,
+      failures: [failure({ reason: "NO_TEAMR_TOKEN_FOR_USER" })],
+      unresolvedVoters: [],
+      unplacedPlayerCount: 0,
+      failuresBlock: "",
+      noTokenNames: ["Stefy"],
+    });
+    expect(notes.capacityNote).toBe(
+      "\n\n⚠️ Tous les créneaux n'ont pas pu être réservés.\n\n⚠️ Stefy doit se connecter une fois sur resa-squash.",
+    );
+  });
+
+  it("phrase « doit se connecter » aussi dans le groupe de test, avant le compteur de joueurs non placés", () => {
+    const notes = buildAnnounceNotes({
+      toPlayersGroup: false,
+      failures: [failure({ reason: "NO_TEAMR_TOKEN_FOR_USER" })],
+      unresolvedVoters: [],
+      unplacedPlayerCount: 2,
+      failuresBlock: "",
+      noTokenNames: ["Stefy"],
+    });
+    const line = "⚠️ Stefy doit se connecter une fois sur resa-squash.";
+    expect(notes.capacityNote).toContain(line);
+    expect(notes.capacityNote.indexOf(line)).toBeLessThan(notes.capacityNote.indexOf("n'ont pas pu être réservé(s)"));
+  });
+});
+
+describe("noTokenLine", () => {
+  it("singulier, pluriel, vide", () => {
+    expect(noTokenLine(["Stefy"])).toBe("⚠️ Stefy doit se connecter une fois sur resa-squash.");
+    expect(noTokenLine(["Stefy", "Seb"])).toBe("⚠️ Stefy, Seb doivent se connecter une fois sur resa-squash.");
+    expect(noTokenLine([])).toBe("");
   });
 });

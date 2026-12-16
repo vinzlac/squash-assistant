@@ -1,4 +1,4 @@
-import { isSubstitutableReason, type JokerSubstitution } from "../planning/jokerSubstitution.js";
+import { isReplanReason, type JokerSubstitution } from "../planning/jokerSubstitution.js";
 import type { AvailableSlot } from "../planning/courtAssignment.js";
 import { parseTeamrTime } from "../planning/teamrTime.js";
 import type { BookedLine, LinesOutcome } from "./nodes/announce.js";
@@ -48,7 +48,7 @@ function inWindow(groups: BookingPlanGroup[]): Booking[] {
 function refusedNames(outcome: LinesOutcome, lines: Booking[], riskyNameIds: ReadonlySet<string>): Set<string> {
   const names = new Set<string>();
   for (const failure of outcome.failures) {
-    if (!isSubstitutableReason(failure.reason)) continue;
+    if (!isReplanReason(failure.reason)) continue;
     const failed = lines.find((b) => b.sessionId === failure.sessionId);
     const ids = [failed?.userId, failed?.partnerId].filter((id): id is string => !!id);
     const blamed = ids.filter((id) => outcome.exhaustedIds.includes(id));
@@ -57,7 +57,9 @@ function refusedNames(outcome: LinesOutcome, lines: Booking[], riskyNameIds: Rea
   return names;
 }
 
-const sameNames = (a: Booking, b: Pick<Booking, "userId" | "partnerId">) => a.userId === b.userId && a.partnerId === b.partnerId;
+/** Mêmes deux joueurs, quel que soit leur rôle : l'orientation peut changer d'un instantané de la liste des titulaires à l'autre. */
+const sameNames = (a: Booking, b: Pick<Booking, "userId" | "partnerId">) =>
+  (a.userId === b.userId && a.partnerId === b.partnerId) || (a.userId === b.partnerId && a.partnerId === b.userId);
 
 const byTime = (a: Booking, b: Booking) => (parseTeamrTime(a.slotTime) ?? 0) - (parseTeamrTime(b.slotTime) ?? 0) || a.court - b.court;
 

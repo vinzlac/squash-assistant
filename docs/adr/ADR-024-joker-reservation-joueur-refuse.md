@@ -1,6 +1,6 @@
 # ADR-024 – Joker de réservation quand TeamR refuse un joueur
 
-**Status:** accepted (amendée par [ADR-027](./ADR-027-reservation-partielle-sans-rollback.md) : un refus non substituable n'entraîne plus le rollback du lot, seule la ligne est perdue ; et par [ADR-028](./ADR-028-cascade-prete-noms-joker-a-la-reservation.md) : à la réservation, les prête-noms sont tentés avant le joker, et « sans limite en partenaire » est faux — la position partenaire consomme un crédit TeamR)
+**Status:** accepted (amendée par [ADR-027](./ADR-027-reservation-partielle-sans-rollback.md) : un refus non substituable n'entraîne plus le rollback du lot, seule la ligne est perdue ; et par [ADR-028](./ADR-028-cascade-prete-noms-joker-a-la-reservation.md) : à la réservation, les prête-noms sont tentés avant le joker, et « sans limite en partenaire » est faux — la position partenaire consomme un crédit TeamR ; et par [ADR-041](./ADR-041-joueur-principal-avec-token-teamr.md) : `NO_TEAMR_TOKEN_FOR_USER` devient une raison substituable, rattrapée d'abord par l'inversion de la paire, le joker restant toujours partenaire)
 **Date:** 2026-09-01
 **Révisé:** 2026-09-01 — règle du joker corrigée après retour terrain (voir « Correction »)
 

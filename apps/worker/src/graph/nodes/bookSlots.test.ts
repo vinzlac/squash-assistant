@@ -1,14 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookingRule } from "@squash-assistant/db/schema";
 import type { GraphDependencies } from "../dependencies.js";
 import type { PipelineStateType } from "../state.js";
 
 const listAvailabilityMock = vi.fn();
 const listMyReservationsOnDateMock = vi.fn();
+const listBookableHoldersMock = vi.fn<(...args: unknown[]) => Promise<{ userIds: string[] }>>();
 
 vi.mock("../../mcp/resaSquash.js", () => ({
   listAvailability: (...args: unknown[]) => listAvailabilityMock(...args),
   listMyReservationsOnDate: (...args: unknown[]) => listMyReservationsOnDateMock(...args),
+  listBookableHolders: (...args: unknown[]) => listBookableHoldersMock(...args),
   listGroupMembers: vi.fn(async () => ({ members: [] })),
   listMyGroups: vi.fn(async () => ({ groups: [] })),
   lookupPlayerByPhone: vi.fn(),
@@ -121,6 +123,16 @@ function baseState(bookingRule: BookingRule): PipelineStateType {
 function slot(id: string, court: number, time: string, endTime: string, available = true) {
   return { id, court, time, endTime, date: "2026-07-21", participants: available ? 0 : 2, available, users: [] };
 }
+
+beforeEach(() => {
+  listBookableHoldersMock.mockReset().mockRejectedValue(new Error("liste non fournie par ce test"));
+  // La liste refusée par défaut fait avertir fetchBookableHolderIds : on garde la sortie propre.
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("createBookSlotsNode — moteur local", () => {
   beforeEach(() => {
@@ -312,6 +324,28 @@ describe("createBookSlotsNode — résumé Telegram", () => {
       const line = message.split("\n").find((l) => l.includes(`${b.slotTime}-${b.slotEndTime} (court ${b.court})`))!;
       expect(line.endsWith(" (joueur seul)")).toBe(b.solo === true);
     }
+  });
+
+  it("avertissement D4 dans le message du plan (liste connue)", async () => {
+    vi.mocked(getJobRunById).mockResolvedValue({ auto: false } as never);
+    listMyReservationsOnDateMock.mockResolvedValue({ userId: "api", reservations: [] });
+    listBookableHoldersMock.mockResolvedValue({ userIds: ["api"] });
+
+    await createBookSlotsNode(deps())(stateForSummary());
+
+    const message = vi.mocked(sendTelegramMessage).mock.calls[0]![1] as string;
+    expect(message).toContain(
+      "⚠️ Token TeamR : Vincent Lacoste n'a pas de token TeamR (lignes de 18H45, 19H30) : il doit se connecter une fois sur resa-squash avant la réservation.",
+    );
+  });
+
+  it("aucun avertissement D4 avec une liste inconnue", async () => {
+    vi.mocked(getJobRunById).mockResolvedValue({ auto: false } as never);
+
+    await createBookSlotsNode(deps())(stateForSummary());
+
+    const message = vi.mocked(sendTelegramMessage).mock.calls[0]![1] as string;
+    expect(message).not.toContain("Token TeamR");
   });
 
   it("job manuel : garde l'invite dry-run habituelle", async () => {

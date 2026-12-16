@@ -201,6 +201,14 @@ export function listAllReservationsOnDate(
   return callTool(client, "list_all_reservations_on_date", { onDate, courts });
 }
 
+/**
+ * Ids des joueurs ayant un token TeamR actif sur resa-squash. Ids seulement, jamais de token ;
+ * la validation de la forme de la réponse (D3) est faite par l'appelant.
+ */
+export function listBookableHolders(client: Client): Promise<{ userIds: string[] }> {
+  return callTool(client, "list_bookable_holders");
+}
+
 
 export interface ReserveSlotParams {
   sessionId: string;

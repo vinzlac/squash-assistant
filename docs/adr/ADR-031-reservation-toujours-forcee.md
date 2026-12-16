@@ -2,6 +2,7 @@
 
 **Status:** accepted
 **Date:** 2026-09-11
+**Amendé par :** [ADR-041](ADR-041-joueur-principal-avec-token-teamr.md) (`NO_TEAMR_TOKEN_FOR_USER` est interprété par la cascade)
 
 ## Contexte
 
@@ -44,9 +45,9 @@ encore posés.
 - La clé API de squash-assistant doit rester `ADMIN` / `POWER_USER` côté resa-squash : un membre
   ordinaire envoyant `force: true` reçoit le 403 `BOOKING_HORIZON_EXCEEDED` (ADR-012 resa-squash),
   sans planification de repli.
-- Les nouvelles raisons d'erreur resa-squash (`SCHEDULING_NOT_ALLOWED` si la clé API perdait son
-  rôle étendu, `NO_TEAMR_TOKEN_FOR_USER`) ne sont **pas** interprétées par la cascade
-  prête-noms / joker (ADR-028) : elles remontent comme refus « autre » dans l'annonce partielle
-  (ADR-027) et sur Telegram — visibles, pas contournées. À réévaluer si l'une d'elles survient.
+- `NO_TEAMR_TOKEN_FOR_USER` est interprété depuis ADR-041 (inversion de la paire, puis cascade) ;
+  `SCHEDULING_NOT_ALLOWED` (si la clé API perdait son rôle étendu) reste un refus « autre » : il
+  remonte dans l'annonce partielle (ADR-027) et sur Telegram — visible, pas contourné. À réévaluer
+  s'il survient.
 - Le point ouvert « flag `force` » du plan POC est fermé ; la « suite prévue » d'ADR-030 est
   remplacée par cette décision.

@@ -15,14 +15,33 @@
  * titulaire qui est refusé, on ne le remplace pas par le joker (qui deviendrait titulaire), on
  * **promeut le partenaire en titulaire** et on met le joker en partenaire.
  *
+ * Un troisième refus se rattrape aussi : `NO_TEAMR_TOKEN_FOR_USER` (le joueur principal n'a pas de
+ * token TeamR, il doit se connecter une fois sur resa-squash). Le partenaire, lui, n'a pas besoin
+ * de token : on **inverse la paire** (`kind: "swap"`, le partenaire devient joueur principal) avant
+ * la cascade habituelle, sans recalcul du plan (ADR-041).
+ *
  * Ce module ne fait aucun appel réseau : il décide *qui* remplacer et *par qui*.
  */
 
+/** Le joueur principal n'a pas de token TeamR : refus de resa-squash, rattrapé par inversion de la paire. */
+export const NO_TEAMR_TOKEN_FOR_USER = "NO_TEAMR_TOKEN_FOR_USER";
+
+/** Refus qui manquent de prête-noms : un recalcul du plan sans le nom refusé peut aider. */
+const REPLAN_REASONS = new Set(["PLAYER_NOT_REGISTERED", "PLAYER_BOOKING_LIMIT_REACHED"]);
+
 /** Refus qui se traite par substitution — les autres (créneau déjà pris, refus inconnu) non. */
-const SUBSTITUTABLE_REASONS = new Set(["PLAYER_NOT_REGISTERED", "PLAYER_BOOKING_LIMIT_REACHED"]);
+const SUBSTITUTABLE_REASONS = new Set([...REPLAN_REASONS, NO_TEAMR_TOKEN_FOR_USER]);
 
 export function isSubstitutableReason(reason: string | null | undefined): boolean {
   return reason != null && SUBSTITUTABLE_REASONS.has(reason);
+}
+
+/**
+ * Raisons de manque de prête-noms : un recalcul sans le nom refusé peut aider ; un joueur sans
+ * token reste partenaire possible, l'exclure ferait perdre des courts (ADR-041).
+ */
+export function isReplanReason(reason: string | null | undefined): boolean {
+  return reason != null && REPLAN_REASONS.has(reason);
 }
 
 /**
@@ -81,9 +100,10 @@ export function substitutionCandidates(
 
 /** Candidat de remplacement à la réservation réelle : une tentative `reserve_slot` par candidat. */
 export interface BookingSubstitutionCandidate {
+  /** Pour un `swap` : l'ancien joueur principal ; `by` est alors le nouveau (l'ancien partenaire). */
   replaced: string;
   by: string;
-  kind: "substitute" | "joker";
+  kind: "substitute" | "joker" | "swap";
   userId: string;
   partnerId: string;
 }
@@ -98,9 +118,13 @@ export interface BookingSubstitutionCandidate {
  * 2026-09-08) : il est alors remplacé par un prête-nom et n'est plus reproposé. Sans fautif
  * désigné (quota TeamR), chaque nom est tenté en partenaire puis en titulaire, `reserve_slot`
  * étant atomique.
+ *
+ * Refus `NO_TEAMR_TOKEN_FOR_USER` du joueur principal : l'**inversion de la paire** est tentée en
+ * tête (le partenaire n'a pas besoin de token), sauf si le partenaire est le joker, qui ne peut
+ * pas être joueur principal (ADR-024).
  */
 export function bookingSubstitutionCandidates(
-  input: SubstitutionCandidateInput & { substituteIds: readonly string[] },
+  input: SubstitutionCandidateInput & { substituteIds: readonly string[]; reason?: string | null },
 ): BookingSubstitutionCandidate[] {
   const { userId, partnerId, jokerBookerId, blamedIds } = input;
   const blamed = new Set(blamedIds);
@@ -134,7 +158,17 @@ export function bookingSubstitutionCandidates(
   for (const c of substitutionCandidates({ userId, partnerId, jokerBookerId, blamedIds })) {
     candidates.push({ ...c, by: jokerBookerId!, kind: "joker" });
   }
-  return candidates;
+  // `jokerBookerId` est ici le joker utilisable (`usableJoker`, announce.ts), `null` s'il est connu à
+  // sec : une ligne A + joker à sec refusée sans token proposerait donc joker + A (interdit,
+  // ADR-024), d'où la garde sur le joker de la règle. Cas inatteignable aujourd'hui (un joker à sec
+  // envoie la ligne dans le chemin `knownRefusal` : cascade lancée avec la raison de quota connue,
+  // donc sans swap) ; si ce chemin change, passer le joker de la règle à cette garde
+  // (`substituteIds` ne suffit pas).
+  const swap: BookingSubstitutionCandidate[] =
+    input.reason === NO_TEAMR_TOKEN_FOR_USER && blamed.has(userId) && !blamed.has(partnerId) && partnerId !== jokerBookerId
+      ? [{ replaced: userId, by: partnerId, kind: "swap", userId: partnerId, partnerId: userId }]
+      : [];
+  return [...swap, ...candidates];
 }
 
 export interface JokerSubstitution {
@@ -143,20 +177,25 @@ export interface JokerSubstitution {
   replacedUserId: string;
   /** Nom porté par TeamR à la place du joueur remplacé : le joker, ou un prête-nom (`kind`). */
   jokerBookerId: string;
-  /** Absent sur les entrées historiques (toujours le joker). */
-  kind?: "substitute" | "joker";
+  /** Absent sur les entrées historiques (toujours le joker). `swap` : paire inversée, `jokerBookerId` est le nouveau joueur principal. */
+  kind?: "substitute" | "joker" | "swap";
   reason: string;
 }
+
+const REASON_LABELS: Record<string, string> = {
+  PLAYER_NOT_REGISTERED: "pas réinscrit pour la saison",
+  NO_TEAMR_TOKEN_FOR_USER: "pas de token TeamR",
+};
 
 /** Ligne lisible pour Telegram / la synthèse WhatsApp. */
 export function formatSubstitution(
   substitution: JokerSubstitution,
   displayName: (userId: string) => string,
 ): string {
-  const motif =
-    substitution.reason === "PLAYER_NOT_REGISTERED"
-      ? "pas réinscrit pour la saison"
-      : "quota de réservations atteint";
+  if (substitution.kind === "swap") {
+    return `${substitution.slotTime} : rôles inversés : ${displayName(substitution.jokerBookerId)} joueur principal (pas de token pour ${displayName(substitution.replacedUserId)})`;
+  }
+  const motif = REASON_LABELS[substitution.reason] ?? "quota de réservations atteint";
   const role = substitution.kind === "substitute" ? "prête-nom" : "joker";
   return `${substitution.slotTime} : ${displayName(substitution.replacedUserId)} (${motif}) → réservé au nom du ${role} ${displayName(substitution.jokerBookerId)}`;
 }

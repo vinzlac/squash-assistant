@@ -177,12 +177,50 @@ describe("reserveRiskyFirst (ADR-039 point 6)", () => {
     expect(result.booked.map((b) => b.sessionId).sort()).toEqual(["c3-1930", "c4-1845", "c4-1930", "c4-2015"]);
   });
 
+  it("recalcul qui inverse les rôles d'une ligne tenue (mêmes deux joueurs) : le court tenu n'est pas annulé", async () => {
+    const heldOriented = line("c3-1930", "joshua", "tin");
+    const refused = line("c3-2015", "joshua", "tin", "20H15");
+    const reoriented = line("c3-1930", "tin", "joshua");
+    const reserveLines = vi
+      .fn<RiskyFirstDeps["reserveLines"]>()
+      .mockResolvedValueOnce(outcome([heldOriented], [refused], ["joshua"]))
+      .mockImplementation(async (lines: Booking[]) => outcome(lines));
+    const deps: RiskyFirstDeps = {
+      reserveLines,
+      cancel: vi.fn(async () => {}),
+      replan: vi.fn(async () => [group("19H30", [reoriented])]),
+    };
+
+    const result = await reserveRiskyFirst(deps, {
+      groups: [group("19H30", [heldOriented, refused])],
+      riskyNameIds: new Set(["joshua"]),
+    });
+
+    expect(deps.cancel).not.toHaveBeenCalled();
+    expect(result.booked.map((b) => b.sessionId)).toEqual(["c3-1930"]);
+  });
+
   it("refus sans rapport avec un joueur (court déjà pris) : pas de recalcul", async () => {
     const taken = outcome([], [C3_1930_JOKER]);
     taken.failures[0] = { ...taken.failures[0]!, reason: "SLOT_ALREADY_BOOKED" };
     const reserveLines = vi
       .fn<RiskyFirstDeps["reserveLines"]>()
       .mockResolvedValueOnce(taken)
+      .mockImplementation(async (lines: Booking[]) => outcome(lines));
+    const deps: RiskyFirstDeps = { reserveLines, cancel: vi.fn(), replan: vi.fn() };
+
+    const result = await reserveRiskyFirst(deps, { groups: WITH_JOKER, riskyNameIds: new Set(["joshua"]) });
+
+    expect(deps.replan).not.toHaveBeenCalled();
+    expect(result.failures.map((f) => f.sessionId)).toEqual(["c3-1930"]);
+  });
+
+  it("refus NO_TEAMR_TOKEN_FOR_USER : pas de recalcul", async () => {
+    const noToken = outcome([], [C3_1930_JOKER]);
+    noToken.failures = noToken.failures.map((f) => ({ ...f, reason: "NO_TEAMR_TOKEN_FOR_USER" }));
+    const reserveLines = vi
+      .fn<RiskyFirstDeps["reserveLines"]>()
+      .mockResolvedValueOnce(noToken)
       .mockImplementation(async (lines: Booking[]) => outcome(lines));
     const deps: RiskyFirstDeps = { reserveLines, cancel: vi.fn(), replan: vi.fn() };
 

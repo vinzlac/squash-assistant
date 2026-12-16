@@ -32,6 +32,16 @@ export interface PlanGroupsInput {
   plan: SlotPlan;
   lenderIds: ReadonlySet<string>;
   nameBlockedIds: ReadonlySet<string>;
+  /**
+   * Noms exclus d'office au recalcul (ADR-039 point 6) : 0 crédit au planificateur. Sert aux notes de
+   * ligne : un tel joueur du court n'a pas de crédit libre, même sans ligne à son nom.
+   */
+  excludedBookerIds: ReadonlySet<string>;
+  /**
+   * Joueurs ayant un token TeamR actif. `null` = liste inconnue (plan sans contrainte de token).
+   * Sert aux notes de ligne : un nom choisi pour son token n'est pas un manque de crédits.
+   */
+  bookableHolderIds: ReadonlySet<string> | null;
 }
 
 function buildSessions(input: PlanGroupsInput, warnings: string[]): Session[] {
@@ -81,16 +91,43 @@ function buildSessions(input: PlanGroupsInput, warnings: string[]): Session[] {
   return sessions;
 }
 
+/** Crédit du jour encore libre sur le plan final, vu comme au planificateur (exclu d'office = 0 crédit). */
+function hasSpareCredit(input: PlanGroupsInput, id: string): boolean {
+  return !input.excludedBookerIds.has(id) && namesUsed(input.plan, id) < input.rule.maxDailyReservationsPerPlayer;
+}
+
+/** Lignes du plan final portées au nom de `id` (joueur principal ou partenaire). */
+function namesUsed(plan: SlotPlan, id: string): number {
+  return plan.slots.flatMap((s) => s.courts).filter((c) => c.userId === id || c.partnerId === id).length;
+}
+
 function lineWarnings(input: PlanGroupsInput, players: string[], userId: string, partnerId: string, court: number, time: string): string[] {
   const out: string[] = [];
   const isSolo = players.length === 1;
-  const cause = isSolo
+  const holders = input.bookableHolderIds;
+  const blocked = players.some((id) => input.nameBlockedIds.has(id));
+  const baseCause = isSolo
     ? "joueur seul"
-    : players.some((id) => input.nameBlockedIds.has(id))
+    : blocked
       ? "pas réinscrit pour la saison"
       : `plafond ${input.rule.maxDailyReservationsPerPlayer} résas/jour des joueurs atteint`;
+  // Motif réel : un nom de substitution porteur de token a été choisi pour son token, pas faute de
+  // crédits, quand les noms finaux viennent d'un budget fini de lignes sans porteur (D2 contraint
+  // ou repli économe D9) et qu'au moins un joueur du court garde un crédit du jour inutilisé sur le
+  // plan final ; sinon le plafond est bien atteint. « Joueur seul » et « pas réinscrit » gardent la
+  // priorité ; le joker (jamais porteur au sens de D2) garde le motif du plafond, comme un repli à
+  // `Infinity` ou une liste inconnue.
+  const tokenCauseApplies =
+    input.plan.holderTokenBudgeted &&
+    holders !== null &&
+    !isSolo &&
+    !blocked &&
+    !players.some((p) => holders.has(p)) &&
+    players.some((p) => hasSpareCredit(input, p));
+  const causeOf = (id: string) => (tokenCauseApplies && holders?.has(id) ? "aucun joueur du court n'a de token TeamR" : baseCause);
   for (const id of [userId, partnerId]) {
-    if (id === input.rule.jokerBookerId && !input.voteTimeOf.has(id)) out.push(`Court ${court} (${time}) : ${cause} — réservation au nom du joker ${id}.`);
+    const cause = causeOf(id);
+    if (id === input.rule.jokerBookerId && !input.voteTimeOf.has(id)) out.push(`Court ${court} (${time}) : ${baseCause} — réservation au nom du joker ${id}.`);
     else if (input.lenderIds.has(id)) out.push(`Court ${court} (${time}) : ${cause} — réservation au nom du prête-nom ${id}.`);
     else if (isSolo && id !== players[0]) out.push(`Court ${court} (${time}) : ${cause} — réservation au nom de ${id}, qui a voté une autre heure.`);
   }

@@ -9,6 +9,7 @@ import { completeNamesOutsideGroup, fetchGroupMemberDirectory } from "./announce
 import { resolvePlayerIdsInText } from "../formatWarning.js";
 import { refreshVotesFromEvents } from "../../roster/refreshVotes.js";
 import { saveRosterPlanSnapshot } from "../../roster/rosterStore.js";
+import { HOLDER_TOKEN_WARNING_MARK } from "../../planning/slotPlanner.js";
 
 export function createBookSlotsNode(deps: GraphDependencies) {
   return async (state: PipelineStateType): Promise<Partial<PipelineStateType>> => {
@@ -64,6 +65,10 @@ export function createBookSlotsNode(deps: GraphDependencies) {
     // Les notes du moteur de plan citent les joueurs par id : on les résout ici, où
     // l'annuaire du groupe est disponible.
     const humanize = (text: string): string => resolvePlayerIdsInText(text, memberNames);
+    // D4 : joueurs principaux sans token, avertis dès le plan (notes générales de l'heure d'ancrage).
+    const holderTokenWarnings = bookingPlanGroups
+      .flatMap((g) => g.plan.warnings.filter((w) => w.startsWith(HOLDER_TOKEN_WARNING_MARK)))
+      .map(humanize);
 
     const summaryParts = bookingPlanGroups.map((g) =>
       g.plan.proposedBookings.length === 0
@@ -79,7 +84,8 @@ export function createBookSlotsNode(deps: GraphDependencies) {
             .join("\n"),
     );
     const totalProposed = bookingPlanGroups.reduce((n, g) => n + g.plan.proposedBookings.length, 0);
-    const warningsBlock = capacityWarnings.length > 0 ? `${capacityWarnings.join("\n")}\n\n` : "";
+    const alerts = [...capacityWarnings, ...holderTokenWarnings];
+    const warningsBlock = alerts.length > 0 ? `${alerts.join("\n")}\n\n` : "";
     // Job auto + confirmation Telegram désactivée (requireTelegramGoForAutoJobs=false) : la
     // reprise du graphe (resumeAfterPlanInterrupt, scheduler.ts) invoque "go-real" sans attendre
     // de message "go" — inutile, voire trompeur, de le demander ici.

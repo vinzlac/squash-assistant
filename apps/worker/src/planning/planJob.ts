@@ -15,6 +15,11 @@ export interface PlanJobPlaySlotsOptions {
   overrides?: ReadonlyMap<string, PlayerPlaySlots> | Readonly<Record<string, PlayerPlaySlots>>;
   /** Noms refusés par TeamR à la réservation (prête-nom ou joker) : exclus au recalcul (ADR-039 point 6). */
   excludedBookerIds?: ReadonlySet<string>;
+  /**
+   * Joueurs ayant un token TeamR actif. `null` ou absent = liste inconnue (simulateur compris) :
+   * plan sans contrainte de token. Un ensemble vide voudrait dire que personne n'a de token.
+   */
+  bookableHolderIds?: ReadonlySet<string> | null;
 }
 
 /**
@@ -114,6 +119,7 @@ export function planJobBookings(
     jokerBookerId: bookingRule.jokerBookerId,
     nameBlockedIds: unregisteredPlayerIds,
     excludedBookerIds: playSlotsOptions?.excludedBookerIds ?? new Set(),
+    bookableHolderIds: playSlotsOptions?.bookableHolderIds ?? null,
   });
 
   return toBookingPlanGroups({
@@ -124,5 +130,7 @@ export function planJobBookings(
     plan,
     lenderIds: new Set(lenderIds),
     nameBlockedIds: unregisteredPlayerIds,
+    excludedBookerIds: playSlotsOptions?.excludedBookerIds ?? new Set(),
+    bookableHolderIds: playSlotsOptions?.bookableHolderIds ?? null,
   });
 }

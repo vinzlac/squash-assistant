@@ -3,6 +3,7 @@ import {
   blamedPlayerIds,
   bookingSubstitutionCandidates,
   formatSubstitution,
+  isReplanReason,
   isSubstitutableReason,
   substitutionCandidates,
 } from "./jokerSubstitution.js";
@@ -22,6 +23,16 @@ describe("isSubstitutableReason", () => {
     expect(isSubstitutableReason("TEAMR_BOOKING_REJECTED")).toBe(false);
     expect(isSubstitutableReason(null)).toBe(false);
     expect(isSubstitutableReason(undefined)).toBe(false);
+  });
+});
+
+describe("NO_TEAMR_TOKEN_FOR_USER", () => {
+  it("NO_TEAMR_TOKEN_FOR_USER est substituable mais ne déclenche pas de recalcul", () => {
+    expect(isSubstitutableReason("NO_TEAMR_TOKEN_FOR_USER")).toBe(true);
+    expect(isReplanReason("NO_TEAMR_TOKEN_FOR_USER")).toBe(false);
+    expect(isReplanReason("PLAYER_NOT_REGISTERED")).toBe(true);
+    expect(isReplanReason("PLAYER_BOOKING_LIMIT_REACHED")).toBe(true);
+    expect(isReplanReason(null)).toBe(false);
   });
 });
 
@@ -162,6 +173,52 @@ describe("bookingSubstitutionCandidates — même cascade qu'au plan : prête-no
   });
 });
 
+describe("bookingSubstitutionCandidates — pas de token pour le joueur principal", () => {
+  const NO_TOKEN = "NO_TEAMR_TOKEN_FOR_USER";
+
+  it("pas de token pour le joueur principal : l'inversion en tête, puis la cascade d'un titulaire refusé", () => {
+    expect(
+      bookingSubstitutionCandidates({
+        userId: A,
+        partnerId: B,
+        jokerBookerId: JOKER,
+        blamedIds: [A],
+        substituteIds: ["seb"],
+        reason: NO_TOKEN,
+      }),
+    ).toEqual([
+      { replaced: A, by: B, kind: "swap", userId: B, partnerId: A },
+      { replaced: A, by: "seb", kind: "substitute", userId: "seb", partnerId: B },
+      { replaced: A, by: JOKER, kind: "joker", userId: B, partnerId: JOKER },
+    ]);
+  });
+
+  it("partenaire joker : pas d'inversion", () => {
+    const candidates = bookingSubstitutionCandidates({
+      userId: A,
+      partnerId: JOKER,
+      jokerBookerId: JOKER,
+      blamedIds: [A],
+      substituteIds: ["seb"],
+      reason: NO_TOKEN,
+    });
+    expect(candidates.some((c) => c.kind === "swap")).toBe(false);
+    expect(candidates.some((c) => c.userId === JOKER)).toBe(false);
+  });
+
+  it("PLAYER_NOT_REGISTERED du joueur principal : pas d'inversion", () => {
+    const candidates = bookingSubstitutionCandidates({
+      userId: A,
+      partnerId: B,
+      jokerBookerId: JOKER,
+      blamedIds: [A],
+      substituteIds: ["seb"],
+      reason: "PLAYER_NOT_REGISTERED",
+    });
+    expect(candidates.some((c) => c.kind === "swap")).toBe(false);
+  });
+});
+
 describe("formatSubstitution", () => {
   it("nomme le motif du remplacement", () => {
     const names: Record<string, string> = { [A]: "Alice Martin", [JOKER]: "Joshua JACQUES-PHINERA" };
@@ -180,5 +237,21 @@ describe("formatSubstitution", () => {
       (id) => id,
     );
     expect(line).toContain("quota de réservations atteint");
+  });
+
+  it("formatSubstitution : rôles inversés", () => {
+    const line = formatSubstitution(
+      { sessionId: "s", slotTime: "18H45", replacedUserId: A, jokerBookerId: B, kind: "swap", reason: "NO_TEAMR_TOKEN_FOR_USER" },
+      (id) => id.toUpperCase(),
+    );
+    expect(line).toBe("18H45 : rôles inversés : PLAYER-B joueur principal (pas de token pour PLAYER-A)");
+  });
+
+  it("formatSubstitution : motif pas de token TeamR", () => {
+    const line = formatSubstitution(
+      { sessionId: "s", slotTime: "18H45", replacedUserId: A, jokerBookerId: B, kind: "substitute", reason: "NO_TEAMR_TOKEN_FOR_USER" },
+      (id) => id.toUpperCase(),
+    );
+    expect(line).toContain("(pas de token TeamR) → réservé au nom du prête-nom");
   });
 });
