@@ -78,6 +78,16 @@ describe("buildAnnounceNotes", () => {
     expect(notes.capacityNote).toBe("\n\n⚠️ Tous les créneaux n'ont pas pu être réservés.");
   });
 
+  it("refus sans token : pas compté comme prête-nom manquant", () => {
+    const notes = buildAnnounceNotes({
+      ...base,
+      toPlayersGroup: true,
+      failures: [failure({ reason: "NO_TEAMR_TOKEN_FOR_USER" })],
+      unresolvedVoters: [],
+    });
+    expect(notes.capacityNote).toBe("\n\n⚠️ Tous les créneaux n'ont pas pu être réservés.");
+  });
+
   it("autre groupe (test) : garde le détail par créneau et le compteur de joueurs", () => {
     const notes = buildAnnounceNotes({ ...base, toPlayersGroup: false });
     expect(notes.failuresNote).toBe(base.failuresBlock);

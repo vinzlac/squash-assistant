@@ -1,4 +1,4 @@
-import { isSubstitutableReason } from "../planning/jokerSubstitution.js";
+import { isReplanReason } from "../planning/jokerSubstitution.js";
 import { SUBSTITUTE_VOLUNTEER_POLL_OPTION } from "./nodes/pollQuestion.js";
 import type { ReservationFailure, UnresolvedVoter } from "./state.js";
 
@@ -46,7 +46,8 @@ export function buildAnnounceNotes(input: {
   const shortage = buildShortageNote({
     hasShortfall: failures.length > 0 || unplacedPlayerCount > 0,
     unregisteredCount: unresolvedVoters.filter((v) => v.option !== SUBSTITUTE_VOLUNTEER_POLL_OPTION).length,
-    missingSubstituteCount: failures.filter((f) => isSubstitutableReason(f.reason)).length,
+    // Raisons de manque de prête-noms : un refus sans token n'en est pas un.
+    missingSubstituteCount: failures.filter((f) => isReplanReason(f.reason)).length,
   });
   if (toPlayersGroup) return { failuresNote: "", capacityNote: shortage };
   const unplaced =

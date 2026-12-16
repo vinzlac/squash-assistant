@@ -98,6 +98,7 @@ const {
   completeNamesOutsideGroup,
   fetchGroupMemberDirectory,
   reserveAllForReal,
+  reserveLines,
   resolveLiveJokerBookerId,
   buildAnnounceTitle,
   buildTotalFailureMessage,
@@ -1011,6 +1012,72 @@ describe("reserveAllForReal — joker (ADR-024)", () => {
       userId: "player-b",
       partnerId: JOKER,
     });
+  });
+
+  const callPairs = () => vi.mocked(reserveSlot).mock.calls.map(([, p]) => `${p.userId}+${p.partnerId}`);
+
+  it("pas de token pour le joueur principal : rôles inversés, sans le mettre à sec", async () => {
+    vi.mocked(reserveSlot)
+      .mockRejectedValueOnce(refusal("NO_TEAMR_TOKEN_FOR_USER"))
+      .mockResolvedValueOnce({} as never)
+      .mockResolvedValueOnce({} as never);
+
+    const { substitutions } = await reserveAllForReal(
+      deps(),
+      [booking(), booking({ sessionId: "s2", court: 3, partnerId: "player-c" })],
+      JOKER,
+    );
+
+    expect(substitutions).toEqual([
+      {
+        sessionId: "s1",
+        slotTime: "18H45",
+        replacedUserId: "player-a",
+        jokerBookerId: "player-b",
+        kind: "swap",
+        reason: "NO_TEAMR_TOKEN_FOR_USER",
+      },
+    ]);
+    expect(vi.mocked(reserveSlot).mock.calls[1]![1]).toMatchObject({ userId: "player-b", partnerId: "player-a" });
+    // Le joueur sans token n'est pas écarté : il est retenté sur la ligne suivante.
+    expect(vi.mocked(reserveSlot).mock.calls[2]![1]).toMatchObject({ userId: "player-a", partnerId: "player-c" });
+  });
+
+  it("PLAYER_NOT_REGISTERED du joueur principal : pas d'inversion", async () => {
+    vi.mocked(reserveSlot)
+      .mockRejectedValueOnce(refusal("PLAYER_NOT_REGISTERED", { players: [{ userId: "player-a" }] }))
+      .mockResolvedValueOnce({} as never);
+
+    const { substitutions } = await reserveAllForReal(deps(), [booking()], JOKER);
+
+    expect(callPairs()).not.toContain("player-b+player-a");
+    expect(substitutions[0]).toMatchObject({ kind: "joker" });
+  });
+
+  it("swap refusé pour quota : la cascade continue, refus d'origine gardé", async () => {
+    vi.mocked(reserveSlot)
+      .mockRejectedValueOnce(refusal("NO_TEAMR_TOKEN_FOR_USER"))
+      .mockRejectedValueOnce(refusal("PLAYER_BOOKING_LIMIT_REACHED"))
+      .mockRejectedValue(refusal("PLAYER_BOOKING_LIMIT_REACHED"));
+
+    const outcome = await reserveLines(deps(), [booking()], JOKER, { substituteIds: ["seb"] });
+
+    expect(callPairs()).toEqual(["player-a+player-b", "player-b+player-a", "seb+player-b", "player-b+joshua"]);
+    expect(outcome.failures).toHaveLength(1);
+    expect(outcome.failures[0]).toMatchObject({ reason: "NO_TEAMR_TOKEN_FOR_USER" });
+    expect(outcome.exhaustedIds).toEqual([]);
+  });
+
+  it("ligne solo sans token : inversion permise, jamais le joker", async () => {
+    vi.mocked(reserveSlot)
+      .mockRejectedValueOnce(refusal("NO_TEAMR_TOKEN_FOR_USER"))
+      .mockRejectedValue(refusal("NO_TEAMR_TOKEN_FOR_USER"));
+
+    await reserveLines(deps(), [booking({ solo: true, partnerId: "seb" })], JOKER, { substituteIds: [JOKER] });
+
+    const calls = vi.mocked(reserveSlot).mock.calls.map(([, p]) => p);
+    expect(calls.some((p) => p.userId === JOKER || p.partnerId === JOKER)).toBe(false);
+    expect(calls[1]).toMatchObject({ userId: "seb", partnerId: "player-a" });
   });
 
   it("réutilise le joker plusieurs fois au même horaire (sans limite en partenaire)", async () => {

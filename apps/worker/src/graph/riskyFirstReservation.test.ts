@@ -192,6 +192,21 @@ describe("reserveRiskyFirst (ADR-039 point 6)", () => {
     expect(result.failures.map((f) => f.sessionId)).toEqual(["c3-1930"]);
   });
 
+  it("refus NO_TEAMR_TOKEN_FOR_USER : pas de recalcul", async () => {
+    const noToken = outcome([], [C3_1930_JOKER]);
+    noToken.failures = noToken.failures.map((f) => ({ ...f, reason: "NO_TEAMR_TOKEN_FOR_USER" }));
+    const reserveLines = vi
+      .fn<RiskyFirstDeps["reserveLines"]>()
+      .mockResolvedValueOnce(noToken)
+      .mockImplementation(async (lines: Booking[]) => outcome(lines));
+    const deps: RiskyFirstDeps = { reserveLines, cancel: vi.fn(), replan: vi.fn() };
+
+    const result = await reserveRiskyFirst(deps, { groups: WITH_JOKER, riskyNameIds: new Set(["joshua"]) });
+
+    expect(deps.replan).not.toHaveBeenCalled();
+    expect(result.failures.map((f) => f.sessionId)).toEqual(["c3-1930"]);
+  });
+
   it("ligne prise identique dans le nouveau plan : ni annulée ni re-réservée", async () => {
     const reserveLines = vi
       .fn<RiskyFirstDeps["reserveLines"]>()

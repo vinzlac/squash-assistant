@@ -16,6 +16,7 @@ import {
   bookingSubstitutionCandidates,
   formatSubstitution,
   isSubstitutableReason,
+  NO_TEAMR_TOKEN_FOR_USER,
   type JokerSubstitution,
 } from "../../planning/jokerSubstitution.js";
 import { identifyCreditHolder, refusedPlayerName, type NameCandidate } from "../../planning/creditHolder.js";
@@ -486,12 +487,17 @@ async function trySubstitution(
 ): Promise<{ params: { userId: string; partnerId: string }; substitution: JokerSubstitution } | null> {
   if (!(error instanceof McpToolError) || !isSubstitutableReason(error.reason)) return null;
 
+  const reason = error.reason;
+  // Un refus sans token ne cite personne (`details.players` absent) : le fautif est le joueur principal.
+  const blamedIds =
+    reason === NO_TEAMR_TOKEN_FOR_USER ? [ctx.userId] : ctx.blamedIds ? [...ctx.blamedIds] : blamedPlayerIds(error.details);
   const candidates = bookingSubstitutionCandidates({
     userId: ctx.userId,
     partnerId: ctx.partnerId,
     jokerBookerId: ctx.jokerBookerId,
-    blamedIds: ctx.blamedIds ? [...ctx.blamedIds] : blamedPlayerIds(error.details),
+    blamedIds,
     substituteIds: ctx.substituteIds,
+    reason,
   });
 
   for (const candidate of candidates) {
@@ -513,7 +519,7 @@ async function trySubstitution(
         replacedUserId: candidate.replaced,
         jokerBookerId: candidate.by,
         kind: candidate.kind,
-        reason: error.reason as string,
+        reason: reason as string,
       },
     };
   }
