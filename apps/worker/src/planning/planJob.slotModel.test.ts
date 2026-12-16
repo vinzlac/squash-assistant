@@ -341,3 +341,11 @@ describe("planJobBookings — joueur seul à son heure (2026-12-08)", () => {
     expect(lines(groups).flatMap(names)).not.toContain(SEB);
   });
 });
+
+describe("planJobBookings — liste des tokens (2026-12-16)", () => {
+  it("liste null : plan identique à sans option", () => {
+    const withNull = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, { ...PREFS, bookableHolderIds: null });
+    const without = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", VOTES, [SEB], allCourtsFree(), null, PREFS);
+    expect(namedLines(withNull)).toEqual(namedLines(without));
+  });
+});

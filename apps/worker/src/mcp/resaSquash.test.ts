@@ -5,7 +5,7 @@ vi.mock("./client.js", () => ({
   callTool: (...args: unknown[]) => callToolMock(...args),
 }));
 
-const { listAvailability, listMyReservationsOnDate } = await import("./resaSquash.js");
+const { listAvailability, listBookableHolders, listMyReservationsOnDate } = await import("./resaSquash.js");
 
 describe("listAvailability", () => {
   it("transmet dateFrom/dateTo/courts et renvoie le payload tel quel", async () => {
@@ -77,5 +77,16 @@ describe("reserveSlot", () => {
       groupId: "g1",
       force: true,
     });
+  });
+});
+
+describe("listBookableHolders", () => {
+  it("appelle list_bookable_holders sans argument et renvoie les ids", async () => {
+    callToolMock.mockResolvedValueOnce({ userIds: ["a"] });
+
+    const result = await listBookableHolders({} as never);
+
+    expect(callToolMock).toHaveBeenLastCalledWith({}, "list_bookable_holders");
+    expect(result).toEqual({ userIds: ["a"] });
   });
 });

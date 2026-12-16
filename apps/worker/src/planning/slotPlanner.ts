@@ -36,6 +36,11 @@ export interface SlotPlannerInput {
   nameBlockedIds: ReadonlySet<string>;
   /** Noms exclus d'office (prête-nom ou joker refusé par TeamR, ADR-039 point 6). */
   excludedBookerIds: ReadonlySet<string>;
+  /**
+   * Joueurs ayant un token TeamR actif. `null` ou absent = liste inconnue (simulateur compris) :
+   * plan sans contrainte de token. Un ensemble vide voudrait dire que personne n'a de token.
+   */
+  bookableHolderIds: ReadonlySet<string> | null;
 }
 
 export interface PlannedCourt {

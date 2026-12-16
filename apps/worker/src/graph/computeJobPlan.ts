@@ -1,6 +1,7 @@
-import { listAvailability, listMyReservationsOnDate, type AvailabilitySlot } from "../mcp/resaSquash.js";
+import { listAvailability, listBookableHolders, listMyReservationsOnDate, type AvailabilitySlot } from "../mcp/resaSquash.js";
 import { loadPlaySlotsConfig } from "../planning/loadPlayerPlaySlots.js";
 import { planJobBookings } from "../planning/planJob.js";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { AvailableSlot } from "../planning/courtAssignment.js";
 import type { BookingRule } from "@squash-assistant/db/schema";
 import type { GraphDependencies } from "./dependencies.js";
@@ -10,6 +11,38 @@ import { fetchUnregisteredPlayerIds } from "../mcp/accountMembers.js";
 
 function toAvailableSlot(slot: AvailabilitySlot): AvailableSlot {
   return { sessionId: slot.id, court: slot.court, beginTime: slot.time, endTime: slot.endTime };
+}
+
+/**
+ * Joueurs ayant un token TeamR actif, ou `null` si la liste est inconnue (outil absent, erreur,
+ * forme invalide, titulaire de la clé absent : plan sans contrainte de token). Même principe
+ * best-effort que `fetchUnregisteredPlayerIds` ; le rattrapage à la réservation (D5) reste le
+ * filet. Jamais de token ni de liste dans les logs : seulement sa taille ou la raison du rejet.
+ */
+export async function fetchBookableHolderIds(
+  client: Client,
+  apiUserId: string,
+): Promise<ReadonlySet<string> | null> {
+  try {
+    const ids = (await listBookableHolders(client))?.userIds;
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) {
+      console.warn("[computeJobPlan] liste des joueurs avec token invalide : plan sans contrainte de token");
+      return null;
+    }
+    if (!ids.includes(apiUserId)) {
+      console.warn(
+        `[computeJobPlan] liste des joueurs avec token sans le titulaire de la clé (${ids.length} ids) : plan sans contrainte de token`,
+      );
+      return null;
+    }
+    return new Set(ids);
+  } catch (err) {
+    console.warn(
+      "[computeJobPlan] liste des joueurs avec token indisponible : plan sans contrainte de token",
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  }
 }
 
 /**
@@ -33,6 +66,7 @@ export async function computeJobPlan(
   const free = availability.flatMap((day) => day.slots.filter((s) => s.available).map(toAvailableSlot));
   const availableSlots = [...ownSlots.filter((o) => !free.some((f) => f.sessionId === o.sessionId)), ...free];
   const { userId: apiUserId } = await listMyReservationsOnDate(deps.resaSquash.client, targetDate);
+  const bookableHolderIds = await fetchBookableHolderIds(deps.resaSquash.client, apiUserId);
   const playSlots = await loadPlaySlotsConfig(deps.db);
   // Statut de réinscription connu dès le plan : un joueur non réinscrit ne porte pas de nom TeamR
   // (ADR-024). Best-effort — si resa-squash est indisponible, la substitution de rattrapage à la
@@ -50,7 +84,7 @@ export async function computeJobPlan(
     volunteerSubstituteIds,
     availableSlots,
     apiUserId,
-    { ...playSlots, excludedBookerIds },
+    { ...playSlots, excludedBookerIds, bookableHolderIds },
     unregisteredPlayerIds,
   );
 }
