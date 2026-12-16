@@ -2115,6 +2115,12 @@ describe("annonce allégée (spec 2026-10-09 §4.3)", () => {
     );
   });
 
+  it("buildTotalFailureMessage sans joueur : inchangé", () => {
+    expect(buildTotalFailureMessage("2026-07-21", [])).toBe(
+      "⚠️ Échec de la réservation du 2026-07-21 : aucun court n'a été réservé. Contactez l'organisateur.",
+    );
+  });
+
   const announceState = (dryRun: boolean): PipelineStateType => ({
     bookingRule: rule({ name: "Mardi soir" }),
     jobRunId: "job-1",
@@ -2463,5 +2469,90 @@ describe("createAnnounceNode — joueur principal sans token (2026-12-16)", () =
     expect(telegram.some((m) => m.includes("Joker utilisé"))).toBe(false);
     const whatsapp = vi.mocked(sendMessage).mock.calls.map((c) => String(c[2])).join("\n");
     expect(whatsapp).not.toMatch(/Stéphanie|Durand/);
+  });
+
+  it("annonce partielle : une ligne pour les joueurs sans token, sans id brut", async () => {
+    stefyHasNoToken();
+
+    await createAnnounceNode(deps())(tokenState());
+
+    const toPlayers = vi.mocked(sendMessage).mock.calls.filter((c) => c[1] === "group@test").map((c) => String(c[2]));
+    const announce = toPlayers.find((m) => m.includes("Court 4"));
+    const line = "⚠️ Stefy doit se connecter une fois sur resa-squash.";
+    expect(announce).toContain(line);
+    expect(announce!.split(line)).toHaveLength(2);
+    expect(announce).not.toContain("stefy");
+  });
+
+  describe("échec total", () => {
+    const refusedLine = (sessionId: string, userId: string, partnerId: string, slotTime: string, court: number) => ({
+      sessionId, court, userId, partnerId, slotTime, slotEndTime: "21H00", startDate: "2026-07-21T18:45:00+02:00",
+    });
+    const totalFailureState = (): PipelineStateType => ({
+      ...tokenState(),
+      confirmedPlayerIdsByTime: { "18H45": ["stefy", "seb", "amadigi", "vincent", "stephane"] },
+      bookingPlanGroups: [
+        group({
+          plan: {
+            ...group().plan,
+            proposedBookings: [
+              refusedLine("t1", "stefy", "vincent", "18H45", 4),
+              refusedLine("t2", "seb", "vincent", "19H30", 3),
+              refusedLine("t3", "amadigi", "vincent", "20H15", 2),
+              refusedLine("t4", "amadigi", "stephane", "20H15", 1),
+            ],
+          },
+        }),
+      ],
+    });
+    const totalFailureMessageSent = (): string[] =>
+      vi.mocked(sendMessage).mock.calls.filter((c) => c[1] === "group@test").map((c) => String(c[2]));
+
+    it("échec du 15/12 : 4 refus, 3 joueurs", async () => {
+      vi.mocked(reserveSlot).mockImplementation(async () => {
+        throw noToken();
+      });
+      vi.mocked(listGroupMembers).mockResolvedValue({
+        members: [
+          { user_id: "stefy", first_name: "Stéphanie", last_name: "Durand", nickname: "Stefy" },
+          { user_id: "seb", first_name: "Sébastien", last_name: "Martin", nickname: "Seb" },
+          { user_id: "amadigi", first_name: "Amadi", last_name: "Gi", nickname: "Amadigi" },
+        ],
+      } as never);
+
+      await expect(createAnnounceNode(deps())(totalFailureState())).rejects.toBeDefined();
+
+      expect(totalFailureMessageSent()).toContain(
+        "⚠️ Échec de la réservation du 2026-07-21 : aucun court n'a été réservé. Contactez l'organisateur.\n\n⚠️ Stefy, Seb, Amadigi doivent se connecter une fois sur resa-squash.",
+      );
+    });
+
+    it("annuaire partiel : le message ne cite que les pseudos résolus, jamais un id", async () => {
+      vi.mocked(reserveSlot).mockImplementation(async () => {
+        throw noToken();
+      });
+      // Stefy est connue, Seb et Amadigi non : seul son pseudo est cité.
+
+      await expect(createAnnounceNode(deps())(totalFailureState())).rejects.toBeDefined();
+
+      const sent = totalFailureMessageSent().join("\n");
+      expect(sent).toContain("\n\n⚠️ Stefy doit se connecter une fois sur resa-squash.");
+      expect(sent).not.toMatch(/seb|amadigi/);
+    });
+
+    it("annuaire indisponible : message générique", async () => {
+      vi.mocked(reserveSlot).mockImplementation(async () => {
+        throw noToken();
+      });
+      vi.mocked(listGroupMembers).mockRejectedValue(new Error("annuaire HS"));
+      vi.mocked(listMyFavorites).mockRejectedValue(new Error("annuaire HS"));
+      vi.mocked(listMyGroups).mockRejectedValue(new Error("annuaire HS"));
+
+      await expect(createAnnounceNode(deps())(totalFailureState())).rejects.toBeDefined();
+
+      expect(totalFailureMessageSent()).toContain(
+        "⚠️ Échec de la réservation du 2026-07-21 : aucun court n'a été réservé. Contactez l'organisateur.",
+      );
+    });
   });
 });

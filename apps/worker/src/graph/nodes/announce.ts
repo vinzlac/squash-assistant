@@ -23,7 +23,7 @@ import { identifyCreditHolder, refusedPlayerName, type NameCandidate } from "../
 import { formatMergedCourtSlots, mergeContiguousSlotsByCourt } from "../slotMerge.js";
 import { sendBookingQrCodes } from "../bookingQr.js";
 import { countUnbookedConfirmedPlayers, reservedBookings } from "../unbookedPlayers.js";
-import { buildAnnounceNotes } from "../announceNotes.js";
+import { buildAnnounceNotes, noTokenLine } from "../announceNotes.js";
 import { pinBestEffort } from "../pinning.js";
 import { getJobRunById, setJobRunAnnounceInfo } from "../../jobRuns.js";
 import { publishFinalRoster } from "../../roster/finalRoster.js";
@@ -694,8 +694,9 @@ export function buildAnnounceTitle(realBooking: boolean, mergedSlotCount: number
 }
 
 /** Message WhatsApp quand aucune ligne n'a pu être réservée — générique, jamais le texte brut. */
-export function buildTotalFailureMessage(targetDate: string): string {
-  return `⚠️ Échec de la réservation du ${targetDate} : aucun court n'a été réservé. Contactez l'organisateur.`;
+export function buildTotalFailureMessage(targetDate: string, noTokenNames: readonly string[] = []): string {
+  const generic = `⚠️ Échec de la réservation du ${targetDate} : aucun court n'a été réservé. Contactez l'organisateur.`;
+  return noTokenNames.length > 0 ? `${generic}\n\n${noTokenLine(noTokenNames)}` : generic;
 }
 
 export type BookingMessageVariant = "confirmation" | "start-reminder";
@@ -875,7 +876,7 @@ export function createAnnounceNode(deps: GraphDependencies) {
             await sendMessage(
               deps.huddleBot.client,
               notifyJid,
-              buildTotalFailureMessage(targetDate),
+              buildTotalFailureMessage(targetDate, noTokenNames),
             ).catch(() => {});
             throw err;
           }
@@ -920,6 +921,7 @@ export function createAnnounceNode(deps: GraphDependencies) {
           unresolvedVoters: unresolvedVoters ?? [],
           unplacedPlayerCount,
           failuresBlock: formatFailuresBlock(reservationFailures, (f) => f.message),
+          noTokenNames,
         });
         const title = buildAnnounceTitle(realBooking, merged.length);
         const courtsBlock = formatMergedCourtSlots(merged);
