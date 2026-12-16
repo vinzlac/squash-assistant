@@ -129,8 +129,9 @@ contactez l'organisateur », et la cascade d'ADR-028 ne les interprétait pas (A
 - **Groupe de test** : la ligne « ⚠️ … doit se connecter une fois sur resa-squash. » y est ajoutée
   comme dans le groupe des joueurs : l'annonce redirigée reflète ce que verraient les joueurs.
 - **Swap et joker à sec** : la garde du swap compare au joker utilisable ; un joker à sec ne passe
-  pas par la cascade aujourd'hui (refus de quota connu, sans cascade), donc le cas « A + joker à sec
-  refusé sans token » est inatteignable. Si ce chemin change, passer le joker de la règle à la garde.
+  pas par le swap aujourd'hui (la cascade tourne, mais avec la raison de quota connue, donc sans
+  swap), donc le cas « A + joker à sec refusé sans token » est inatteignable. Si ce chemin change,
+  passer le joker de la règle à la garde.
 - À vérifier après déploiement de resa-squash : que les joueurs du 2026-12-15 (Stefy, Seb, Amadigi)
   n'ont bien pas de token actif, avec `list_bookable_holders` (hypothèse H3 de la spec).
 - Aucun token ne transite vers squash-assistant, aucune migration, aucun nouveau réglage.

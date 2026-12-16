@@ -161,8 +161,9 @@ export function bookingSubstitutionCandidates(
   // `jokerBookerId` est ici le joker utilisable (`usableJoker`, announce.ts), `null` s'il est connu à
   // sec : une ligne A + joker à sec refusée sans token proposerait donc joker + A (interdit,
   // ADR-024), d'où la garde sur le joker de la règle. Cas inatteignable aujourd'hui (un joker à sec
-  // envoie la ligne dans le chemin `knownRefusal`, refus de quota, sans cascade) ; si ce chemin
-  // change, passer le joker de la règle à cette garde (`substituteIds` ne suffit pas).
+  // envoie la ligne dans le chemin `knownRefusal` : cascade lancée avec la raison de quota connue,
+  // donc sans swap) ; si ce chemin change, passer le joker de la règle à cette garde
+  // (`substituteIds` ne suffit pas).
   const swap: BookingSubstitutionCandidate[] =
     input.reason === NO_TEAMR_TOKEN_FOR_USER && blamed.has(userId) && !blamed.has(partnerId) && partnerId !== jokerBookerId
       ? [{ replaced: userId, by: partnerId, kind: "swap", userId: partnerId, partnerId: userId }]
