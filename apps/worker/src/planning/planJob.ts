@@ -130,6 +130,7 @@ export function planJobBookings(
     plan,
     lenderIds: new Set(lenderIds),
     nameBlockedIds: unregisteredPlayerIds,
+    excludedBookerIds: playSlotsOptions?.excludedBookerIds ?? new Set(),
     bookableHolderIds: playSlotsOptions?.bookableHolderIds ?? null,
   });
 }

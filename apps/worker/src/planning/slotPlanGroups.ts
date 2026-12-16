@@ -33,6 +33,11 @@ export interface PlanGroupsInput {
   lenderIds: ReadonlySet<string>;
   nameBlockedIds: ReadonlySet<string>;
   /**
+   * Noms exclus d'office au recalcul (ADR-039 point 6) : 0 crédit au planificateur. Sert aux notes de
+   * ligne : un tel joueur du court n'a pas de crédit libre, même sans ligne à son nom.
+   */
+  excludedBookerIds: ReadonlySet<string>;
+  /**
    * Joueurs ayant un token TeamR actif. `null` = liste inconnue (plan sans contrainte de token).
    * Sert aux notes de ligne : un nom choisi pour son token n'est pas un manque de crédits.
    */
@@ -86,6 +91,11 @@ function buildSessions(input: PlanGroupsInput, warnings: string[]): Session[] {
   return sessions;
 }
 
+/** Crédit du jour encore libre sur le plan final, vu comme au planificateur (exclu d'office = 0 crédit). */
+function hasSpareCredit(input: PlanGroupsInput, id: string): boolean {
+  return !input.excludedBookerIds.has(id) && namesUsed(input.plan, id) < input.rule.maxDailyReservationsPerPlayer;
+}
+
 /** Lignes du plan final portées au nom de `id` (joueur principal ou partenaire). */
 function namesUsed(plan: SlotPlan, id: string): number {
   return plan.slots.flatMap((s) => s.courts).filter((c) => c.userId === id || c.partnerId === id).length;
@@ -113,7 +123,7 @@ function lineWarnings(input: PlanGroupsInput, players: string[], userId: string,
     !isSolo &&
     !blocked &&
     !players.some((p) => holders.has(p)) &&
-    players.some((p) => namesUsed(input.plan, p) < input.rule.maxDailyReservationsPerPlayer);
+    players.some((p) => hasSpareCredit(input, p));
   const causeOf = (id: string) => (tokenCauseApplies && holders?.has(id) ? "aucun joueur du court n'a de token TeamR" : baseCause);
   for (const id of [userId, partnerId]) {
     const cause = causeOf(id);

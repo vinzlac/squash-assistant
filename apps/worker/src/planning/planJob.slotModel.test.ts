@@ -430,6 +430,24 @@ describe("planJobBookings — liste des tokens (2026-12-16)", () => {
     }
   });
 
+  it("votant exclu d'office au recalcul : aucun crédit libre, motif « plafond »", () => {
+    // vinz exclu (quota TeamR épuisé, ADR-039 point 6) : 0 crédit au recalcul, même s'il n'a aucune ligne.
+    const P3 = { defaults: { defaultMinPlaySlots: 3, defaultMaxPlaySlots: 3 }, overrides: new Map() };
+    const votes = { "18H45": [VINZ, MOUSS] };
+    const groups = planJobBookings(rule({ jokerBookerId: JOKER }), "2026-11-10", votes, [SEB], allCourtsFree(), null, {
+      ...P3,
+      excludedBookerIds: new Set([VINZ]),
+      bookableHolderIds: new Set([SEB]),
+    });
+    expect(lines(groups).some((b) => b.userId === VINZ || b.partnerId === VINZ)).toBe(false);
+    const sebNotes = lineNotes(groups).filter((w) => w.includes("réservation au nom du prête-nom seb"));
+    expect(sebNotes.length).toBeGreaterThan(0);
+    for (const w of sebNotes) {
+      expect(w).toContain("plafond 2 résas/jour");
+      expect(w).not.toContain(TOKEN_NOTE);
+    }
+  });
+
   describe("plafond atteint, plan non contraint de bout en bout (I-2)", () => {
     const P3 = { defaults: { defaultMinPlaySlots: 3, defaultMaxPlaySlots: 3 }, overrides: new Map() };
     const votes = { "18H45": [VINZ, MOUSS] };

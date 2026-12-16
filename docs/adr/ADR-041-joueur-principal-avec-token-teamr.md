@@ -135,6 +135,11 @@ contactez l'organisateur », et la cascade d'ADR-028 ne les interprétait pas (A
   final, la note dit « aucun joueur du court n'a de token TeamR » et non « plafond … atteint » : ce
   nom a été choisi pour son token. Sinon (joueurs du court à leur plafond, repli à `Infinity`, liste
   inconnue) le motif « plafond » reste exact. Jamais pour le joker (il ne compte pas comme porteur).
+  Le crédit libre se lit comme au planificateur : un joueur exclu d'office au recalcul
+  (`excludedBookerIds`) n'en a aucun. Écart mineur accepté : dans un plan contraint de bout en bout
+  où tous les joueurs du court finissent à leur plafond, la note dit « plafond » même si le
+  prête-nom a aussi été choisi pour son token (le critère porte sur le plan final, où le plafond
+  est bien atteint).
 - **Synthèse après réservation** : les avertissements du point 5 n'y figurent pas (ils diraient
   « avant la réservation », périmé) ; ils restent dans le Telegram du plan et l'UI.
 - **Groupe de test** : la ligne « ⚠️ … doit se connecter une fois sur resa-squash. » y est ajoutée
