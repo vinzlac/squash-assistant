@@ -251,4 +251,17 @@ describe("planSlots — repli qui économise les porteurs de token (D9)", () => 
     const linesOf = (p: ReturnType<typeof planSlots>) => p.slots.flatMap((s) => s.courts).length;
     expect(linesOf(plan)).toBe(linesOf(planSlots(scarce(null))));
   });
+
+  it("holderTokenBudgeted : vrai pour un budget fini (contraint ou repli économe), faux sinon", () => {
+    const economical = planSlots(threeCourts(new Set(["a", "b"])));
+    const infinite = planSlots(input({ jokerBookerId: "joshua", bookableHolderIds: new Set(["api"]) }));
+    const constrained = planSlots(
+      input({ jokerBookerId: "joshua", bookableHolderIds: new Set(["vinz"]), nameBlockedIds: new Set(["mouss"]), availableSlots: courts("18H45").filter((s) => s.court === 4) }),
+    );
+
+    expect(economical.holderTokenBudgeted).toBe(true);
+    expect(infinite.holderTokenBudgeted).toBe(false);
+    expect(constrained.holderTokenBudgeted).toBe(true);
+    expect(planSlots(threeCourts(null)).holderTokenBudgeted).toBe(false);
+  });
 });

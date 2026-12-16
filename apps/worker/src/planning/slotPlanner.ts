@@ -78,6 +78,13 @@ export interface SlotPlan {
    * pour un plan sans joueur. Lu par `lineWarnings` (slotPlanGroups.ts) pour choisir le motif d'une note.
    */
   holderTokenEnforced: boolean;
+  /**
+   * Vrai si la liste est connue et que les noms finaux viennent d'une recherche à budget fini de
+   * lignes sans porteur (D9) : contrainte (budget 0, donc vrai aussi quand `holderTokenEnforced`)
+   * ou repli économe. Faux pour une liste `null`, un repli à `Infinity` et un plan sans joueur. Lu
+   * par `lineWarnings` : un porteur a alors pu être nommé pour son token, pas faute de crédits.
+   */
+  holderTokenBudgeted: boolean;
 }
 
 /** Début des avertissements D4 : `toBookingPlanGroups` les classe en notes générales, `announce` les écarte de la synthèse. */
@@ -196,7 +203,9 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
     maxUncoveredLines,
   });
 
-  if (players.length === 0) return { slots: [], effectiveMinutes: effective, warnings, holderTokenEnforced: false };
+  if (players.length === 0) {
+    return { slots: [], effectiveMinutes: effective, warnings, holderTokenEnforced: false, holderTokenBudgeted: false };
+  }
 
   const byTime = slotsByTime(input.availableSlots);
   const firstArrival = Math.min(...arrivalMinutes.values());
@@ -211,6 +220,8 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
   let holderTokenEnforced = input.bookableHolderIds !== null;
   // Collant (D9) : plus petit budget de lignes sans porteur accepté en repli ; jamais redescendu.
   let minUncovered = 0;
+  // Budget de la dernière solution acceptée : seuls les noms finaux comptent (tous recalculés à chaque créneau).
+  let lastBudget = Number.POSITIVE_INFINITY;
   let namesWarned = false;
   let previousCourtOf = new Map<string, number>();
 
@@ -253,6 +264,7 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
           // Seule une solution acceptée sans contrainte fait passer en repli.
           holderTokenEnforced = mode.enforceHolderToken;
           if (Number.isFinite(found.budget)) minUncovered = found.budget;
+          lastBudget = found.budget;
           break;
         }
       }
@@ -297,7 +309,8 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
     }
   }
   warnings.push(...holderTokenWarnings(planned, input.bookableHolderIds));
-  return { slots: planned, effectiveMinutes: effective, warnings, holderTokenEnforced };
+  const holderTokenBudgeted = input.bookableHolderIds !== null && Number.isFinite(lastBudget);
+  return { slots: planned, effectiveMinutes: effective, warnings, holderTokenEnforced, holderTokenBudgeted };
 }
 
 /**

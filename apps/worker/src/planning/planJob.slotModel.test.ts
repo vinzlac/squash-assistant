@@ -415,6 +415,21 @@ describe("planJobBookings — liste des tokens (2026-12-16)", () => {
     expect(allWarnings(withList).some((w) => w.includes(TOKEN_NOTE))).toBe(false);
   });
 
+  it("repli à budget fini (D9) : prête-nom choisi pour son token, motif « pas de token »", () => {
+    // 2 courts par créneau, un seul porteur (seb) : D2 infaisable, repli au budget 1. Les joueurs du
+    // court ont encore des crédits : seb est nommé pour son token, pas faute de crédits.
+    const votes = { "18H45": [VINZ, MOUSS, TER, TIN] };
+    const groups = planJobBookings(rule(), "2026-11-10", votes, [SEB], allCourtsFree(), null, { ...PREFS, bookableHolderIds: new Set([SEB]) });
+    const unknown = planJobBookings(rule(), "2026-11-10", votes, [SEB], allCourtsFree(), null, { ...PREFS, bookableHolderIds: null });
+    expect(lines(unknown).some((b) => b.userId === SEB || b.partnerId === SEB)).toBe(false);
+    const sebNotes = lineNotes(groups).filter((w) => w.includes("réservation au nom du prête-nom seb"));
+    expect(sebNotes.length).toBeGreaterThan(0);
+    for (const w of sebNotes) {
+      expect(w).toContain(TOKEN_NOTE);
+      expect(w).not.toContain("plafond");
+    }
+  });
+
   describe("plafond atteint, plan non contraint de bout en bout (I-2)", () => {
     const P3 = { defaults: { defaultMinPlaySlots: 3, defaultMaxPlaySlots: 3 }, overrides: new Map() };
     const votes = { "18H45": [VINZ, MOUSS] };

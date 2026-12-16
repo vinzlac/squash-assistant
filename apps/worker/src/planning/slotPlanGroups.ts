@@ -86,6 +86,11 @@ function buildSessions(input: PlanGroupsInput, warnings: string[]): Session[] {
   return sessions;
 }
 
+/** Lignes du plan final portées au nom de `id` (joueur principal ou partenaire). */
+function namesUsed(plan: SlotPlan, id: string): number {
+  return plan.slots.flatMap((s) => s.courts).filter((c) => c.userId === id || c.partnerId === id).length;
+}
+
 function lineWarnings(input: PlanGroupsInput, players: string[], userId: string, partnerId: string, court: number, time: string): string[] {
   const out: string[] = [];
   const isSolo = players.length === 1;
@@ -96,11 +101,19 @@ function lineWarnings(input: PlanGroupsInput, players: string[], userId: string,
     : blocked
       ? "pas réinscrit pour la saison"
       : `plafond ${input.rule.maxDailyReservationsPerPlayer} résas/jour des joueurs atteint`;
-  // Plan contraint de bout en bout (D2) : un nom de substitution y a été choisi pour son token, pas
-  // faute de crédits. « Joueur seul » et « pas réinscrit » gardent la priorité ; le joker (jamais
-  // porteur au sens de D2) garde le motif du plafond, comme tout plan en repli ou à liste inconnue.
+  // Motif réel : un nom de substitution porteur de token a été choisi pour son token, pas faute de
+  // crédits, quand les noms finaux viennent d'un budget fini de lignes sans porteur (D2 contraint
+  // ou repli économe D9) et qu'au moins un joueur du court garde un crédit du jour inutilisé sur le
+  // plan final ; sinon le plafond est bien atteint. « Joueur seul » et « pas réinscrit » gardent la
+  // priorité ; le joker (jamais porteur au sens de D2) garde le motif du plafond, comme un repli à
+  // `Infinity` ou une liste inconnue.
   const tokenCauseApplies =
-    input.plan.holderTokenEnforced && holders !== null && !isSolo && !blocked && !players.some((p) => holders.has(p));
+    input.plan.holderTokenBudgeted &&
+    holders !== null &&
+    !isSolo &&
+    !blocked &&
+    !players.some((p) => holders.has(p)) &&
+    players.some((p) => namesUsed(input.plan, p) < input.rule.maxDailyReservationsPerPlayer);
   const causeOf = (id: string) => (tokenCauseApplies && holders?.has(id) ? "aucun joueur du court n'a de token TeamR" : baseCause);
   for (const id of [userId, partnerId]) {
     const cause = causeOf(id);
