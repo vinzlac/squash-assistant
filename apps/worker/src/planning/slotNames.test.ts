@@ -8,7 +8,7 @@ const pool = (o: Partial<NamePool> = {}): NamePool => ({
   jokerId: null,
   priorityBookers: [],
   bookableHolderIds: null,
-  enforceHolderToken: false,
+  maxUncoveredLines: Number.POSITIVE_INFINITY,
   ...o,
 });
 
@@ -71,7 +71,7 @@ describe("assignNames — joueur principal avec token (2026-12-16)", () => {
   it("orientation : seul le second a un token, il devient joueur principal", () => {
     const bookableHolderIds = holdersOf("mouss");
     expect(assignNames([PAIR], pool({ bookableHolderIds }))).toEqual([{ userId: "mouss", partnerId: "vinz" }]);
-    expect(assignNames([PAIR], pool({ bookableHolderIds, enforceHolderToken: true }))).toEqual([
+    expect(assignNames([PAIR], pool({ bookableHolderIds, maxUncoveredLines: 0 }))).toEqual([
       { userId: "mouss", partnerId: "vinz" },
     ]);
   });
@@ -102,7 +102,7 @@ describe("assignNames — joueur principal avec token (2026-12-16)", () => {
     const p = pool({
       lenders: [{ id: "seb", credits: 2 }],
       bookableHolderIds: holdersOf("seb"),
-      enforceHolderToken: true,
+      maxUncoveredLines: 0,
     });
     expect(assignNames([PAIR], p)).toEqual([{ userId: "seb", partnerId: "vinz" }]);
   });
@@ -112,13 +112,13 @@ describe("assignNames — joueur principal avec token (2026-12-16)", () => {
     const p = pool({
       playerCredits: new Map([["vinz", 2], ["mouss", 2], ["ter", 2]]),
       bookableHolderIds: holdersOf("ter"),
-      enforceHolderToken: true,
+      maxUncoveredLines: 0,
     });
     expect(assignNames([line], p)).toEqual([{ userId: "ter", partnerId: "vinz" }]);
   });
 
   it("ligne solo : un autre votant avec token devient joueur principal", () => {
-    const p = pool({ bookableHolderIds: holdersOf("mouss"), enforceHolderToken: true });
+    const p = pool({ bookableHolderIds: holdersOf("mouss"), maxUncoveredLines: 0 });
     expect(assignNames([SOLO], p)).toEqual([{ userId: "mouss", partnerId: "tin" }]);
   });
 
@@ -129,7 +129,7 @@ describe("assignNames — joueur principal avec token (2026-12-16)", () => {
       bookableHolderIds: holdersOf("joshua"),
     };
     expect(assignNames([PAIR], pool(base))).toEqual([{ userId: "vinz", partnerId: "joshua" }]);
-    expect(assignNames([PAIR], pool({ ...base, enforceHolderToken: true }))).toBeNull();
+    expect(assignNames([PAIR], pool({ ...base, maxUncoveredLines: 0 }))).toBeNull();
   });
 
   it("porteur de token sans crédit : ni porteur ni joueur principal", () => {
@@ -138,7 +138,7 @@ describe("assignNames — joueur principal avec token (2026-12-16)", () => {
       playerCredits: new Map([["vinz", 2], ["mouss", 0], ["ter", 2]]),
       bookableHolderIds: holdersOf("mouss"),
     };
-    expect(assignNames([line], pool({ ...base, enforceHolderToken: true }))).toBeNull();
+    expect(assignNames([line], pool({ ...base, maxUncoveredLines: 0 }))).toBeNull();
     const free = assignNames([line], pool(base));
     expect(free).not.toBeNull();
     expect(free!.map((l) => l.userId)).not.toContain("mouss");
@@ -155,7 +155,7 @@ describe("assignNames — joueur principal avec token (2026-12-16)", () => {
     ]);
     const base = { playerCredits: credits2(ids), bookableHolderIds: holdersOf("a") };
     const start = performance.now();
-    const constrained = assignNames(lines, pool({ ...base, enforceHolderToken: true }));
+    const constrained = assignNames(lines, pool({ ...base, maxUncoveredLines: 0 }));
     const elapsed = performance.now() - start;
     expect(constrained).toBeNull();
     expect(elapsed).toBeLessThan(1000);
@@ -174,11 +174,86 @@ describe("assignNames — joueur principal avec token (2026-12-16)", () => {
     });
     const base = { playerCredits: credits2(ids), bookableHolderIds: holdersOf("a", "b", "c", "d") };
     const start = performance.now();
-    const constrained = assignNames(lines, pool({ ...base, enforceHolderToken: true }));
+    const constrained = assignNames(lines, pool({ ...base, maxUncoveredLines: 0 }));
     const elapsed = performance.now() - start;
     expect(constrained).toBeNull();
     // Garde anti-blocage, pas un benchmark : ≈ 0,3 s mesuré ; sans plafond de pas (5 M pas ≈ 6,6 s) il échouerait.
     expect(elapsed).toBeLessThan(5000);
     expect(assignNames(lines, pool(base))).not.toBeNull();
+  });
+});
+
+describe("assignNames — budget de lignes sans porteur (D9)", () => {
+  const holdersOf = (...ids: string[]) => new Set(ids);
+  const credits = (ids: readonly string[], n = 2) => new Map(ids.map((id) => [id, n] as [string, number]));
+  const covered = (lines: readonly { userId: string; partnerId: string }[], holders: ReadonlySet<string>) =>
+    lines.filter((l) => holders.has(l.userId) || holders.has(l.partnerId)).length;
+
+  it("budget 1 : deux porteurs séparés plutôt qu'ensemble", () => {
+    // Avec 2 courts, a+b / c+d ne laisse qu'une ligne sans porteur : le budget 1 l'accepte. Il faut
+    // 3 courts pour que la répartition naturelle (a+b ensemble) dépasse le budget 1.
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    const lines: LineToName[] = [
+      { slotTime: "18H45", onCourt: ["a", "b"], present: ids },
+      { slotTime: "18H45", onCourt: ["c", "d"], present: ids },
+      { slotTime: "18H45", onCourt: ["e", "f"], present: ids },
+    ];
+    const holders = holdersOf("a", "b");
+    const base = { playerCredits: credits(ids), bookableHolderIds: holders };
+
+    const free = assignNames(lines, pool({ ...base, maxUncoveredLines: Number.POSITIVE_INFINITY }));
+    expect(free).toEqual([
+      { userId: "a", partnerId: "b" },
+      { userId: "c", partnerId: "d" },
+      { userId: "e", partnerId: "f" },
+    ]);
+    expect(assignNames(lines, pool({ ...base, maxUncoveredLines: 2 }))).toEqual(free);
+
+    const budget1 = assignNames(lines, pool({ ...base, maxUncoveredLines: 1 }));
+    expect(budget1).not.toBeNull();
+    expect(covered(budget1!, holders)).toBe(2);
+    expect(budget1!.filter((l) => holders.has(l.userId)).map((l) => l.userId).sort()).toEqual(["a", "b"]);
+
+    expect(assignNames(lines, pool({ ...base, maxUncoveredLines: 0 }))).toBeNull();
+  });
+
+  it("budget 0 sur 2 courts : porteurs séparés aussi", () => {
+    const ids = ["a", "b", "c", "d"];
+    const lines: LineToName[] = [
+      { slotTime: "18H45", onCourt: ["a", "b"], present: ids },
+      { slotTime: "18H45", onCourt: ["c", "d"], present: ids },
+    ];
+    const holders = holdersOf("a", "b");
+    const base = { playerCredits: credits(ids), bookableHolderIds: holders };
+
+    expect(assignNames(lines, pool({ ...base, maxUncoveredLines: Number.POSITIVE_INFINITY }))).toEqual([
+      { userId: "a", partnerId: "b" },
+      { userId: "c", partnerId: "d" },
+    ]);
+    const constrained = assignNames(lines, pool({ ...base, maxUncoveredLines: 0 }));
+    expect(constrained).not.toBeNull();
+    expect(covered(constrained!, holders)).toBe(2);
+  });
+
+  it("budget respecté : une seule ligne couvrable", () => {
+    const lines: LineToName[] = [
+      { slotTime: "18H45", onCourt: ["h", "x"], present: ["h", "x"] },
+      { slotTime: "19H30", onCourt: ["y", "z"], present: ["y", "z"] },
+      { slotTime: "20H15", onCourt: ["y", "z"], present: ["y", "z"] },
+    ];
+    const holders = holdersOf("h");
+    const base = { playerCredits: credits(["h", "x", "y", "z"], 3), bookableHolderIds: holders };
+
+    expect(assignNames(lines, pool({ ...base, maxUncoveredLines: 1 }))).toBeNull();
+    const budget2 = assignNames(lines, pool({ ...base, maxUncoveredLines: 2 }));
+    expect(budget2).not.toBeNull();
+    expect(covered(budget2!, holders)).toBe(1);
+  });
+
+  it("liste null : le budget est ignoré", () => {
+    const line: LineToName = { slotTime: "18H45", onCourt: ["vinz", "mouss"], present: ["vinz", "mouss"] };
+    expect(assignNames([line], pool({ bookableHolderIds: null, maxUncoveredLines: 0 }))).toEqual([
+      { userId: "vinz", partnerId: "mouss" },
+    ]);
   });
 });

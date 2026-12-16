@@ -36,7 +36,11 @@ contactez l'organisateur », et la cascade d'ADR-028 ne les interprétait pas (A
    perdu à cause de la contrainte. Le repli est **collant** (`holderTokenEnforced`) : il est pris
    quand une solution est acceptée en mode sans contrainte, et les créneaux suivants ne retentent
    plus la recherche contrainte (les noms de toutes les lignes étant recalculés à chaque créneau,
-   elle resterait infaisable).
+   elle resterait infaisable). En repli (D9, ajouté après la relecture de branche), le plan ne
+   jette pas les tokens : il cherche la répartition qui laisse le moins de courts sans porteur de
+   token (porteurs séparés quand un autre court en manque), par dichotomie sur un budget
+   `maxUncoveredLines` de lignes sans porteur, puis sans budget en dernier recours ; ce minimum
+   est collant lui aussi.
 4. **Orientation avant les réservataires prioritaires.** Une fois la recherche faite, dans tous les
    modes, une ligne dont le joueur principal n'a pas de token et dont le partenaire en a un est
    inversée. Cette orientation l'emporte sur `priorityBookers` : un réservataire prioritaire sans
@@ -118,6 +122,9 @@ contactez l'organisateur », et la cascade d'ADR-028 ne les interprétait pas (A
   cas rare, l'orientation s'applique toujours, et le rattrapage à la réservation couvre le reste.
   Coût au pire ≈ 0,2 s par recherche contrainte, ≈ 1 s par créneau tant que le repli n'est pas pris
   (un test de durée sur un cas défavorable borne la recherche à moins de 5 s, mesure ≈ 0,3 s).
+- **Coût du repli économe (D9)** : un mode de repli fait au plus ⌈log₂(lignes)⌉ + 1 recherches
+  au lieu d'une (dichotomie sur le budget, bornée par le minimum acquis et la capacité des
+  porteurs), chacune plafonnée comme ci-dessus ; une liste `null` garde un seul appel.
 - **Motif des notes de ligne** : quand le plan est resté contraint jusqu'au bout
   (`SlotPlan.holderTokenEnforced`) et que la contrainte fait nommer un prête-nom ou un autre votant
   qui a un token alors qu'aucun joueur du court n'en a, la note dit « aucun joueur du court n'a de

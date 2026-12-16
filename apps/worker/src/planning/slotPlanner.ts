@@ -2,7 +2,7 @@ import { MAX_PLAYERS_PER_COURT_GROUP, MIN_PLAYERS_PER_COURT_GROUP, SQUASH_COURT_
 import type { AvailableSlot } from "./courtAssignment.js";
 import { effectiveMinutesPerSlot } from "./effectivePlayTime.js";
 import type { PlayerPlaySlotsMap } from "./playerPlaySlots.js";
-import { assignNames, type LineToName, type NamePool } from "./slotNames.js";
+import { assignNames, uncoveredLinesLowerBound, type LineToName, type NamedLine, type NamePool } from "./slotNames.js";
 import { formatTeamrTimeFromMinutes, parseTeamrTime } from "./teamrTime.js";
 
 /**
@@ -16,8 +16,10 @@ import { formatTeamrTimeFromMinutes, parseTeamrTime } from "./teamrTime.js";
  * joueur principal qui a un token. À nombre de courts égal, on tente d'abord les noms contraints
  * (un porteur de token par ligne, sans puis avec joker), puis sans contrainte (sans puis avec
  * joker) : jamais un court de moins à cause de la contrainte. Le repli est collant : une fois
- * accepté sans contrainte, plus aucune recherche contrainte. Les joueurs principaux restés sans
- * token sur le plan final donnent un avertissement chacun (`HOLDER_TOKEN_WARNING_MARK`).
+ * accepté sans contrainte, plus aucune recherche contrainte. En repli (D9), le plan cherche la
+ * répartition qui laisse le moins de lignes sans porteur (`cheapestFallback`), et ce minimum est
+ * collant lui aussi : il ne peut que croître quand des lignes s'ajoutent. Les joueurs principaux
+ * restés sans token sur le plan final donnent un avertissement chacun (`HOLDER_TOKEN_WARNING_MARK`).
  *
  * Joueur seul (un seul joueur réel présent au créneau, 2026-12-08) : il garde son heure et obtient
  * un court à lui, porté par un prête-nom ou un autre votant (jamais le joker). Ce temps seul n'entre
@@ -183,13 +185,13 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
   const playerCredits = new Map(
     players.map((id) => [id, input.nameBlockedIds.has(id) || input.excludedBookerIds.has(id) ? 0 : input.maxDailyReservationsPerPlayer]),
   );
-  const pool = (mode: NamingMode): NamePool => ({
+  const pool = (withJoker: boolean, maxUncoveredLines: number): NamePool => ({
     playerCredits,
     lenders: lenders.map((id) => ({ id, credits: input.maxDailyReservationsPerPlayer })),
-    jokerId: mode.withJoker ? jokerId : null,
+    jokerId: withJoker ? jokerId : null,
     priorityBookers: input.priorityBookers,
     bookableHolderIds: input.bookableHolderIds,
-    enforceHolderToken: mode.enforceHolderToken,
+    maxUncoveredLines,
   });
 
   if (players.length === 0) return { slots: [], effectiveMinutes: effective, warnings, holderTokenEnforced: false };
@@ -205,6 +207,8 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
   let usesJoker = false;
   // Collant : vrai tant que tous les noms acceptés viennent d'une recherche contrainte.
   let holderTokenEnforced = input.bookableHolderIds !== null;
+  // Collant (D9) : plus petit budget de lignes sans porteur accepté en repli ; jamais redescendu.
+  let minUncovered = 0;
   let namesWarned = false;
   let previousCourtOf = new Map<string, number>();
 
@@ -238,12 +242,15 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
         (m) => (!m.enforceHolderToken || holderTokenEnforced) && (m.withJoker ? jokerId !== null : !usesJoker),
       );
       for (const mode of modes) {
-        const names = assignNames(candidate, pool(mode));
-        if (names) {
-          accepted = { courts, seats, names };
+        const found = mode.enforceHolderToken
+          ? { names: assignNames(candidate, pool(mode.withJoker, 0)), budget: 0 }
+          : cheapestFallback(candidate, (budget) => pool(mode.withJoker, budget), minUncovered);
+        if (found?.names) {
+          accepted = { courts, seats, names: found.names };
           usesJoker = mode.withJoker;
           // Seule une solution acceptée sans contrainte fait passer en repli.
           holderTokenEnforced = mode.enforceHolderToken;
+          if (Number.isFinite(found.budget)) minUncovered = found.budget;
           break;
         }
       }
@@ -289,6 +296,39 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
   }
   warnings.push(...holderTokenWarnings(planned, input.bookableHolderIds));
   return { slots: planned, effectiveMinutes: effective, warnings, holderTokenEnforced };
+}
+
+/**
+ * Repli (D9) : plus petit budget de lignes sans porteur pour lequel des noms existent, par
+ * dichotomie (la faisabilité croît avec le budget ; un échec par plafond de pas compte comme
+ * infaisable), puis `Infinity` en dernier recours. Bornes : le budget 0 est le mode contraint, déjà
+ * tenté ; le minimum déjà acquis est collant ; un budget égal au nombre de lignes équivaut à
+ * `Infinity`, qui le remplace. Liste `null` : un seul appel à `Infinity`, comme avant.
+ */
+function cheapestFallback(
+  lines: readonly LineToName[],
+  poolWith: (maxUncoveredLines: number) => NamePool,
+  minUncovered: number,
+): { names: NamedLine[]; budget: number } | null {
+  const free = poolWith(Number.POSITIVE_INFINITY);
+  if (free.bookableHolderIds !== null) {
+    let low = Math.max(minUncovered, 1, uncoveredLinesLowerBound(lines, free));
+    let high = lines.length - 1;
+    let best: { names: NamedLine[]; budget: number } | null = null;
+    while (low <= high) {
+      const budget = Math.floor((low + high) / 2);
+      const names = assignNames(lines, poolWith(budget));
+      if (names) {
+        best = { names, budget };
+        high = budget - 1;
+      } else {
+        low = budget + 1;
+      }
+    }
+    if (best) return best;
+  }
+  const names = assignNames(lines, free);
+  return names ? { names, budget: Number.POSITIVE_INFINITY } : null;
 }
 
 /** Un avertissement par joueur principal sans token, avec les heures de ses lignes ; `[]` si la liste est inconnue. */
