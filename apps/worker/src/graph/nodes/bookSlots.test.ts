@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookingRule } from "@squash-assistant/db/schema";
 import type { GraphDependencies } from "../dependencies.js";
 import type { PipelineStateType } from "../state.js";
@@ -126,6 +126,12 @@ function slot(id: string, court: number, time: string, endTime: string, availabl
 
 beforeEach(() => {
   listBookableHoldersMock.mockReset().mockRejectedValue(new Error("liste non fournie par ce test"));
+  // La liste refusée par défaut fait avertir fetchBookableHolderIds : on garde la sortie propre.
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("createBookSlotsNode — moteur local", () => {
