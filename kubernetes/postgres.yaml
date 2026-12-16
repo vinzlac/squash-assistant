@@ -63,12 +63,12 @@ spec:
               cpu: "500m"
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", "squash"]
+              command: ["pg_isready", "-U", "squash", "-d", "squash_assistant"]
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
             exec:
-              command: ["pg_isready", "-U", "squash"]
+              command: ["pg_isready", "-U", "squash", "-d", "squash_assistant"]
             initialDelaySeconds: 15
             periodSeconds: 20
       volumes:
