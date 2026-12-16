@@ -94,7 +94,10 @@ function holderCapacity(credits: ReadonlyMap<string, number>, carriesToken: (id:
 
 /**
  * Borne basse du nombre de lignes sans porteur de token (D9) : lignes au-delà de la capacité des
- * porteurs. 0 si la liste est `null`. Borne nécessaire : aucun budget inférieur n'est faisable.
+ * porteurs. 0 si la liste est `null`. C'est l'élagage de `assignNames` à l'index 0 : un budget
+ * inférieur échoue dès le premier pas, donc la borne n'écarte que des budgets infaisables. Elle ne
+ * fait pas gagner de temps de recherche ; elle évite surtout des sondes triviales à la dichotomie
+ * du planificateur (et garde court son journal d'appels).
  */
 export function uncoveredLinesLowerBound(lines: readonly LineToName[], pool: NamePool): number {
   const holders = pool.bookableHolderIds;

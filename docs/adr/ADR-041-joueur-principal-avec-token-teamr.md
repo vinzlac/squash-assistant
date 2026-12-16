@@ -40,7 +40,10 @@ contactez l'organisateur », et la cascade d'ADR-028 ne les interprétait pas (A
    jette pas les tokens : il cherche la répartition qui laisse le moins de courts sans porteur de
    token (porteurs séparés quand un autre court en manque), par dichotomie sur un budget
    `maxUncoveredLines` de lignes sans porteur, puis sans budget en dernier recours ; ce minimum
-   est collant lui aussi.
+   est collant lui aussi. À pool constant, le minimum ne peut que croître quand des lignes
+   s'ajoutent ; après le passage au joker ou une sonde plafonnée, le vrai minimum peut être plus
+   bas : le plancher collant fait alors seulement renoncer à une meilleure couverture, sans jamais
+   perdre un court ni faire moins bien qu'avant.
 4. **Orientation avant les réservataires prioritaires.** Une fois la recherche faite, dans tous les
    modes, une ligne dont le joueur principal n'a pas de token et dont le partenaire en a un est
    inversée. Cette orientation l'emporte sur `priorityBookers` : un réservataire prioritaire sans
@@ -122,8 +125,8 @@ contactez l'organisateur », et la cascade d'ADR-028 ne les interprétait pas (A
   cas rare, l'orientation s'applique toujours, et le rattrapage à la réservation couvre le reste.
   Coût au pire ≈ 0,2 s par recherche contrainte, ≈ 1 s par créneau tant que le repli n'est pas pris
   (un test de durée sur un cas défavorable borne la recherche à moins de 5 s, mesure ≈ 0,3 s).
-- **Coût du repli économe (D9)** : un mode de repli fait au plus ⌈log₂(lignes)⌉ + 1 recherches
-  au lieu d'une (dichotomie sur le budget, bornée par le minimum acquis et la capacité des
+- **Coût du repli économe (D9)** : un mode de repli fait, pour chaque nombre de courts essayé,
+  au plus ⌈log₂(lignes)⌉ + 1 recherches au lieu d'une (dichotomie sur le budget, bornée par le minimum acquis et la capacité des
   porteurs), chacune plafonnée comme ci-dessus ; une liste `null` garde un seul appel.
 - **Motif des notes de ligne** : quand le plan est resté contraint jusqu'au bout
   (`SlotPlan.holderTokenEnforced`) et que la contrainte fait nommer un prête-nom ou un autre votant

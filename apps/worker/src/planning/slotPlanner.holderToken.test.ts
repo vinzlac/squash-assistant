@@ -229,4 +229,26 @@ describe("planSlots — repli qui économise les porteurs de token (D9)", () => 
     expect(second.length).toBeGreaterThan(0);
     expect(second.every((c) => c.budget >= acquired)).toBe(true);
   });
+
+  it("durée bornée : repli défavorable, sondes exhaustives de la dichotomie", () => {
+    // Crédits rares (c, d, e non réinscrits, c porteur sans crédit) : les sondes sous le vrai minimum
+    // sont exhaustives. Garde anti-blocage, pas un benchmark : ≈ 0,7 s mesuré (≈ 0,15 s avec une liste
+    // null) ; la borne de 5 s attrape une recherche qui ne serait plus bornée.
+    const scarce = (bookableHolderIds: ReadonlySet<string> | null) =>
+      input({
+        arrivals: players(["a", "b", "c", "d", "e", "f", "g", "h"]),
+        availableSlots: allCourts(4),
+        maxCourtsPerSlot: 4,
+        lenderIds: ["l1", "l2"],
+        nameBlockedIds: new Set(["c", "d", "e"]),
+        bookableHolderIds,
+      });
+    const start = performance.now();
+    const plan = planSlots(scarce(new Set(["a", "b", "c"])));
+    const elapsed = performance.now() - start;
+
+    expect(elapsed).toBeLessThan(5000);
+    const linesOf = (p: ReturnType<typeof planSlots>) => p.slots.flatMap((s) => s.courts).length;
+    expect(linesOf(plan)).toBe(linesOf(planSlots(scarce(null))));
+  });
 });

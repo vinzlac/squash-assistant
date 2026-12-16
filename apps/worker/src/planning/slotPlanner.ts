@@ -18,7 +18,9 @@ import { formatTeamrTimeFromMinutes, parseTeamrTime } from "./teamrTime.js";
  * joker) : jamais un court de moins à cause de la contrainte. Le repli est collant : une fois
  * accepté sans contrainte, plus aucune recherche contrainte. En repli (D9), le plan cherche la
  * répartition qui laisse le moins de lignes sans porteur (`cheapestFallback`), et ce minimum est
- * collant lui aussi : il ne peut que croître quand des lignes s'ajoutent. Les joueurs principaux
+ * collant lui aussi. À pool constant, il ne peut que croître quand des lignes s'ajoutent ; après le
+ * passage au joker ou une sonde plafonnée, le vrai minimum peut être plus bas : le plancher fait
+ * alors seulement renoncer à une meilleure couverture, sans perdre de court. Les joueurs principaux
  * restés sans token sur le plan final donnent un avertissement chacun (`HOLDER_TOKEN_WARNING_MARK`).
  *
  * Joueur seul (un seul joueur réel présent au créneau, 2026-12-08) : il garde son heure et obtient
