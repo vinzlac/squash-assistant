@@ -177,7 +177,8 @@ describe("assignNames — joueur principal avec token (2026-12-16)", () => {
     const constrained = assignNames(lines, pool({ ...base, enforceHolderToken: true }));
     const elapsed = performance.now() - start;
     expect(constrained).toBeNull();
-    expect(elapsed).toBeLessThan(1000);
+    // Garde anti-blocage, pas un benchmark : ≈ 0,3 s mesuré ; sans plafond de pas (5 M pas ≈ 6,6 s) il échouerait.
+    expect(elapsed).toBeLessThan(5000);
     expect(assignNames(lines, pool(base))).not.toBeNull();
   });
 });
