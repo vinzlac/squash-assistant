@@ -2435,6 +2435,10 @@ describe("createAnnounceNode — joueur principal sans token (2026-12-16)", () =
     expect((announced!.detail as { reservationFailures: Array<{ message: string }> }).reservationFailures[0]!.message).toBe(
       "Stefy doit se connecter une fois sur resa-squash",
     );
+     // Règle §7 : sur WhatsApp (groupe des joueurs et groupe de test), le pseudo seulement, jamais « Prénom Nom ».
+    const whatsapp = vi.mocked(sendMessage).mock.calls.map((c) => String(c[2])).join("\n");
+    expect(whatsapp).toContain("Stefy");
+    expect(whatsapp).not.toMatch(/Stéphanie|Durand/);
   });
 
   it("ligne Telegram raison — libellé puis texte brut", async () => {
@@ -2457,5 +2461,7 @@ describe("createAnnounceNode — joueur principal sans token (2026-12-16)", () =
     expect(telegram.some((m) => m.includes("Substitutions pour le 2026-07-21 :"))).toBe(true);
     expect(telegram.some((m) => m.includes("rôles inversés : hugo joueur principal (pas de token pour Stefy)"))).toBe(true);
     expect(telegram.some((m) => m.includes("Joker utilisé"))).toBe(false);
+    const whatsapp = vi.mocked(sendMessage).mock.calls.map((c) => String(c[2])).join("\n");
+    expect(whatsapp).not.toMatch(/Stéphanie|Durand/);
   });
 });
