@@ -1,6 +1,6 @@
 # Contexte de build = racine du repo (monorepo npm workspaces) — voir
 # .github/workflows/build-push.yml (file: apps/worker/Dockerfile, context: .)
-FROM node:20-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/db/package.json packages/db/package.json
@@ -11,7 +11,7 @@ COPY apps/worker ./apps/worker
 RUN npm run build -w @squash-assistant/db
 RUN npm run build -w @squash-assistant/worker
 
-FROM node:20-alpine
+FROM node:26-alpine
 WORKDIR /app
 ARG GIT_SHA=unknown
 ARG GIT_COMMIT_DATE=unknown
