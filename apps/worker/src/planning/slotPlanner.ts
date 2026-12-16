@@ -159,6 +159,8 @@ export function planSlots(input: SlotPlannerInput): SlotPlan {
     lenders: lenders.map((id) => ({ id, credits: input.maxDailyReservationsPerPlayer })),
     jokerId: withJoker ? jokerId : null,
     priorityBookers: input.priorityBookers,
+    bookableHolderIds: input.bookableHolderIds,
+    enforceHolderToken: false,
   });
 
   if (players.length === 0) return { slots: [], effectiveMinutes: effective, warnings };

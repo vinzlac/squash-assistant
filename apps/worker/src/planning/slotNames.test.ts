@@ -7,6 +7,8 @@ const pool = (o: Partial<NamePool> = {}): NamePool => ({
   lenders: [],
   jokerId: null,
   priorityBookers: [],
+  bookableHolderIds: null,
+  enforceHolderToken: false,
   ...o,
 });
 
@@ -59,5 +61,112 @@ describe("assignNames — ligne d'un joueur seul", () => {
     const line: LineToName = { slotTime: "19H30", onCourt: ["tin", "vinz"], present: ["tin", "vinz", "mouss"] };
     const lenders = [{ id: "seb", credits: 2 }];
     expect(assignNames([line], pool({ lenders }))).toEqual([{ userId: "tin", partnerId: "vinz" }]);
+  });
+});
+
+describe("assignNames — joueur principal avec token (2026-12-16)", () => {
+  const PAIR: LineToName = { slotTime: "18H45", onCourt: ["vinz", "mouss"], present: ["vinz", "mouss"] };
+  const holdersOf = (...ids: string[]) => new Set(ids);
+
+  it("orientation : seul le second a un token, il devient joueur principal", () => {
+    const bookableHolderIds = holdersOf("mouss");
+    expect(assignNames([PAIR], pool({ bookableHolderIds }))).toEqual([{ userId: "mouss", partnerId: "vinz" }]);
+    expect(assignNames([PAIR], pool({ bookableHolderIds, enforceHolderToken: true }))).toEqual([
+      { userId: "mouss", partnerId: "vinz" },
+    ]);
+  });
+
+  it("réservataire prioritaire sans token, partenaire avec token : inversés", () => {
+    const line: LineToName = { slotTime: "18H45", onCourt: ["mouss", "vinz"], present: ["mouss", "vinz"] };
+    const input = { priorityBookers: ["vinz"] };
+    expect(assignNames([line], pool({ ...input, bookableHolderIds: holdersOf("mouss") }))).toEqual([
+      { userId: "mouss", partnerId: "vinz" },
+    ]);
+    expect(assignNames([line], pool({ ...input, bookableHolderIds: null }))).toEqual([
+      { userId: "vinz", partnerId: "mouss" },
+    ]);
+  });
+
+  it("paire sans porteur écartée au profit d'un prête-nom avec token", () => {
+    const p = pool({
+      lenders: [{ id: "seb", credits: 2 }],
+      bookableHolderIds: holdersOf("seb"),
+      enforceHolderToken: true,
+    });
+    expect(assignNames([PAIR], p)).toEqual([{ userId: "seb", partnerId: "vinz" }]);
+  });
+
+  it("paire sans porteur écartée au profit d'un autre votant présent avec token", () => {
+    const line: LineToName = { slotTime: "18H45", onCourt: ["vinz", "mouss"], present: ["vinz", "mouss", "ter"] };
+    const p = pool({
+      playerCredits: new Map([["vinz", 2], ["mouss", 2], ["ter", 2]]),
+      bookableHolderIds: holdersOf("ter"),
+      enforceHolderToken: true,
+    });
+    expect(assignNames([line], p)).toEqual([{ userId: "ter", partnerId: "vinz" }]);
+  });
+
+  it("ligne solo : un autre votant avec token devient joueur principal", () => {
+    const p = pool({ bookableHolderIds: holdersOf("mouss"), enforceHolderToken: true });
+    expect(assignNames([SOLO], p)).toEqual([{ userId: "mouss", partnerId: "tin" }]);
+  });
+
+  it("joker jamais joueur principal, même s'il a un token", () => {
+    const base = {
+      playerCredits: new Map([["vinz", 2], ["mouss", 0]]),
+      jokerId: "joshua",
+      bookableHolderIds: holdersOf("joshua"),
+    };
+    expect(assignNames([PAIR], pool(base))).toEqual([{ userId: "vinz", partnerId: "joshua" }]);
+    expect(assignNames([PAIR], pool({ ...base, enforceHolderToken: true }))).toBeNull();
+  });
+
+  it("porteur de token sans crédit : ni porteur ni joueur principal", () => {
+    const line: LineToName = { slotTime: "18H45", onCourt: ["vinz", "mouss"], present: ["vinz", "mouss", "ter"] };
+    const base = {
+      playerCredits: new Map([["vinz", 2], ["mouss", 0], ["ter", 2]]),
+      bookableHolderIds: holdersOf("mouss"),
+    };
+    expect(assignNames([line], pool({ ...base, enforceHolderToken: true }))).toBeNull();
+    const free = assignNames([line], pool(base));
+    expect(free).not.toBeNull();
+    expect(free!.map((l) => l.userId)).not.toContain("mouss");
+  });
+
+  const SLOTS = ["18H45", "19H30", "20H15", "21H00"];
+  const credits2 = (ids: readonly string[]) => new Map(ids.map((id) => [id, 2] as [string, number]));
+
+  it("élagage : capacité des porteurs insuffisante, coupé d'emblée", () => {
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    const lines: LineToName[] = SLOTS.slice(0, 3).flatMap((slotTime) => [
+      { slotTime, onCourt: ["a", "b"], present: ids },
+      { slotTime, onCourt: ["c", "d"], present: ids },
+    ]);
+    const base = { playerCredits: credits2(ids), bookableHolderIds: holdersOf("a") };
+    const start = performance.now();
+    const constrained = assignNames(lines, pool({ ...base, enforceHolderToken: true }));
+    const elapsed = performance.now() - start;
+    expect(constrained).toBeNull();
+    expect(elapsed).toBeLessThan(1000);
+    expect(assignNames(lines, pool(base))).not.toBeNull();
+  });
+
+  it("durée bornée : cas défavorable, recherche contrainte jusqu'au plafond de pas", () => {
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+    const withoutC = ids.filter((id) => id !== "c");
+    const lines: LineToName[] = SLOTS.flatMap((slotTime, i) => {
+      const present = i === SLOTS.length - 1 ? ids : withoutC;
+      return [
+        { slotTime, onCourt: ["a", "b"], present },
+        { slotTime, onCourt: i === SLOTS.length - 1 ? ["c", "d"] : ["d", "e"], present },
+      ];
+    });
+    const base = { playerCredits: credits2(ids), bookableHolderIds: holdersOf("a", "b", "c", "d") };
+    const start = performance.now();
+    const constrained = assignNames(lines, pool({ ...base, enforceHolderToken: true }));
+    const elapsed = performance.now() - start;
+    expect(constrained).toBeNull();
+    expect(elapsed).toBeLessThan(1000);
+    expect(assignNames(lines, pool(base))).not.toBeNull();
   });
 });

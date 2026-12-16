@@ -12,6 +12,13 @@
  * Ligne d'un joueur seul (un seul présent au club à ce créneau) : le joueur du court, puis les
  * prête-noms dans l'ordre, puis les autres votants de la journée. Jamais le joker : un joueur seul
  * ne doit pas voir sa ligne portée par le nom fourre-tout.
+ *
+ * Joueur principal avec token (2026-12-16) : TeamR n'accepte une réservation qu'au nom d'un joueur
+ * principal qui a un token (`bookableHolderIds`). Mode contraint (`enforceHolderToken`) : une paire
+ * n'est retenue que si l'un des deux noms, hors joker, porte un token. Dans tous les modes, une
+ * fois la recherche terminée, une ligne dont le joueur principal n'a pas de token et dont le
+ * partenaire en a un est inversée (avant l'ordre des `priorityBookers`, qui n'y change rien). Le
+ * joker reste toujours partenaire, même avec un token. Liste `null` : comportement inchangé.
  */
 
 export interface LineToName {
@@ -34,6 +41,13 @@ export interface NamePool {
   jokerId: string | null;
   /** Ordre de priorité des titulaires (réservataires prioritaires de la règle). */
   priorityBookers: readonly string[];
+  /**
+   * Joueurs ayant un token TeamR (joueur principal possible). `null` = liste inconnue : ni
+   * contrainte ni orientation. Le joker n'est jamais joueur principal, même s'il y figure.
+   */
+  bookableHolderIds: ReadonlySet<string> | null;
+  /** Mode contraint : chaque paire doit compter un porteur de token (ignoré si la liste est `null`). */
+  enforceHolderToken: boolean;
 }
 
 export interface NamedLine {
@@ -77,6 +91,21 @@ export function assignNames(lines: readonly LineToName[], pool: NamePool): Named
     let capacity = 0;
     for (const [, c] of credits) capacity += Math.min(c, remainingLines);
     return capacity >= 2 * remainingLines;
+  };
+
+  const holders = pool.bookableHolderIds;
+  const enforced = pool.enforceHolderToken && holders !== null;
+  const carriesToken = (id: string) => holders !== null && id !== pool.jokerId && holders.has(id);
+  // Élagage : chaque ligne restante a besoin d'un porteur ; un porteur sert au plus min(crédits, lignes).
+  // Borne nécessaire : ne coupe jamais une branche faisable, donc ne change pas le résultat (hors plafond
+  // de pas, qu'elle fait atteindre moins souvent). On parcourt le pool (`credits`, une dizaine de noms),
+  // pas la liste des porteurs du club, à chacun des pas de la recherche.
+  const enoughHolderCapacity = (from: number): boolean => {
+    if (!enforced) return true;
+    const remaining = lines.length - from;
+    let capacity = 0;
+    for (const [id, c] of credits) if (carriesToken(id)) capacity += Math.min(c, remaining);
+    return capacity >= remaining;
   };
 
   const priorityRank = (id: string) => {
@@ -139,9 +168,10 @@ export function assignNames(lines: readonly LineToName[], pool: NamePool): Named
   const search = (index: number): boolean => {
     if (index === lines.length) return true;
     steps += 1;
-    if (steps > MAX_SEARCH_STEPS || !enoughCapacity(index)) return false;
+    if (steps > MAX_SEARCH_STEPS || !enoughCapacity(index) || !enoughHolderCapacity(index)) return false;
     const line = lines[index]!;
     for (const [a, b] of pairsFor(line)) {
+      if (enforced && !carriesToken(a.id) && !carriesToken(b.id)) continue;
       take(a.id, line.slotTime, 1);
       take(b.id, line.slotTime, 1);
       // Le joker reste partenaire : l'autre nom devient titulaire.
@@ -156,5 +186,10 @@ export function assignNames(lines: readonly LineToName[], pool: NamePool): Named
     return false;
   };
 
-  return search(0) ? [...result] : null;
+  // Le porteur de token devient joueur principal ; le joker reste partenaire.
+  const orient = (line: NamedLine): NamedLine =>
+    holders !== null && !holders.has(line.userId) && line.partnerId !== pool.jokerId && holders.has(line.partnerId)
+      ? { userId: line.partnerId, partnerId: line.userId }
+      : line;
+  return search(0) ? result.map(orient) : null;
 }
