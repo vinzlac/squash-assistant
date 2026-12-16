@@ -2,6 +2,7 @@
 
 **Status:** accepted
 **Date:** 2026-09-09
+**Amendé par :** [ADR-041](ADR-041-joueur-principal-avec-token-teamr.md) (inversion de la paire en tête de cascade pour `NO_TEAMR_TOKEN_FOR_USER`)
 
 ## Contexte
 

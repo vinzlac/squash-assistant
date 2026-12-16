@@ -2,7 +2,7 @@
 
 **Status:** accepted
 **Date:** 2026-11-07
-**Amendé par :** [ADR-040](ADR-040-joueur-seul-garde-son-creneau.md) (points 1 et 4)
+**Amendé par :** [ADR-040](ADR-040-joueur-seul-garde-son-creneau.md) (points 1 et 4), [ADR-041](ADR-041-joueur-principal-avec-token-teamr.md) (point 6)
 
 ## Contexte
 
