@@ -24,5 +24,8 @@
     "db:studio": "npm run db:studio -w @squash-assistant/db",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "vite": "^8.1.4"
   }
 }
