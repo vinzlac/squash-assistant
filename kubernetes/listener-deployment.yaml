@@ -25,7 +25,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: listener
-          image: ghcr.io/vinzlac/squash-assistant-listener:49987be5abb173192c0c47f8229de8ca5c7930f6
+          image: ghcr.io/vinzlac/squash-assistant-listener:fe0a4478eb396faa8ee8397ce37c74fd881c1330
           imagePullPolicy: Always
           ports:
             - containerPort: 8081
