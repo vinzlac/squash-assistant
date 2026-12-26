@@ -241,7 +241,9 @@ jobs:
           git pull origin "${GITHUB_REF_NAME}" --rebase
 
           UPDATED=0
-          for TARGETS_FILE in gitops-manifest/*/targets.txt; do
+          # Un seul artifact téléchargé : download-artifact le pose directement dans gitops-manifest/,
+          # sans sous-dossier à son nom. Il faut donc chercher aux deux endroits.
+          for TARGETS_FILE in gitops-manifest/targets.txt gitops-manifest/*/targets.txt; do
             [[ -f "$TARGETS_FILE" ]] || continue
             while IFS='|' read -r FILE IMAGE_REF; do
               [[ -z "$FILE" ]] && continue
