@@ -9,12 +9,16 @@ vi.mock("../telegram/telegram.js", () => ({ sendTelegramMessage: vi.fn(async () 
 vi.mock("./rosterStore.js", () => ({
   listPollVoteEvents: vi.fn(async () => []),
   mergeRosterIdentities: vi.fn(async () => {}),
+  saveRosterFinal: vi.fn(async () => {}),
 }));
+vi.mock("./publishRoster.js", () => ({ publishRoster: vi.fn(async () => "published") }));
+vi.mock("../planning/loadPlayerPlaySlots.js", () => ({ loadPlaySlotsConfig: vi.fn() }));
 
-const { buildRosterFinal, computeLiveRosters } = await import("./finalRoster.js");
+const { buildRosterFinal, computeLiveRosters, publishFinalRoster } = await import("./finalRoster.js");
 const { __resetRefreshVotesTelegramLogForTests } = await import("./refreshVotes.js");
 const { lookupPlayerByPhone } = await import("../mcp/resaSquash.js");
-const { listPollVoteEvents } = await import("./rosterStore.js");
+const { loadPlaySlotsConfig } = await import("../planning/loadPlayerPlaySlots.js");
+const { listPollVoteEvents, saveRosterFinal } = await import("./rosterStore.js");
 const { sendTelegramMessage } = await import("../telegram/telegram.js");
 
 const deps = {
@@ -110,6 +114,26 @@ describe("buildRosterFinal (spec roster vivant §4.5, R1-5)", () => {
     expect(final.hours).toEqual([{ time: "9H00", capacity: 2 }, { time: "10H30", capacity: 0 }]);
   });
 
+  // Samedi 2027-01-02 : 3 « oui » au plan, 2 courts réservés 90 min (le 4e nom est un prête-nom).
+  const saturday = {
+    snapshot: {
+      ...snapshot,
+      state: { "tel:+331": { option: "10H30", lastAt: 1 }, "tel:+332": { option: "10H30", lastAt: 2 }, "tel:+333": { option: "10H30", lastAt: 3 } },
+    },
+    groups: [planGroup("10H30", [booking("a", "10H30"), booking("b", "10H30"), booking("c", "11H15"), booking("d", "11H15")])],
+    candidateStartTimes: TIMES,
+    realBooking: true,
+    ...texts,
+  };
+
+  it("places selon le temps réservé : 3 oui, 2 courts de 90 min → 4 places", () => {
+    expect(buildRosterFinal({ ...saturday, failures: [] }).hours).toEqual([{ time: "10H30", capacity: 4 }]);
+  });
+
+  it("une ligne refusée n'ouvre pas de place", () => {
+    expect(buildRosterFinal({ ...saturday, failures: [failure("d")] }).hours).toEqual([{ time: "10H30", capacity: 3 }]);
+  });
+
   it("une ligne hors fenêtre ne compte pas comme prise", () => {
     const final = buildRosterFinal({
       snapshot,
@@ -186,6 +210,17 @@ describe("computeLiveRosters (spec roster vivant §4.5, P2-4)", () => {
     expect(second!.text).toBe(first!.text);
   });
 
+  it("vote après le plan avec une place jamais prise : inscrit directement, sans « remplace »", async () => {
+    const roomy = { ...final, hours: [{ time: "9H00", capacity: 3 }, { time: "10H30", capacity: 1 }] };
+    const before = await computeLiveRosters(deps, job(), rule, "Samedi", { final: roomy });
+    expect(before!.text).toContain("⏰ 9h (2/3) : Henry, Stef — 1 place libre");
+
+    vi.mocked(listPollVoteEvents).mockResolvedValue([event({ eventId: "e1" })]);
+    const after = await computeLiveRosters(deps, job(), rule, "Samedi", { final: roomy });
+    expect(after!.text).toContain("⏰ 9h (3/3) : Henry, Stef, Max");
+    expect(after!.text).not.toContain("En attente");
+  });
+
   // R2-16 / BR1-6 : un retrait sans option (avant ni après) est un désistement, la place passe au premier en attente.
   const maxWaiting = event({ eventId: "e1" });
   const henryEmptyRetraction = event({
@@ -260,5 +295,49 @@ describe("computeLiveRosters (spec roster vivant §4.5, P2-4)", () => {
     // Session d'accueil refusée : plus de place pour personne.
     const refused = buildRosterFinal({ ...base, groups: [planGroup("9H00", [booking("s1", "9H00")]), merged], failures: [failure("s1")] });
     expect(refused.hours).toEqual([{ time: "9H00", capacity: 0 }, { time: "10H30", capacity: 0 }]);
+  });
+});
+
+describe("publishFinalRoster : places selon le temps réservé", () => {
+  const defaults = { defaultMinPlaySlots: 2, defaultMaxPlaySlots: 2 };
+  // 2 « oui » à 9H00 (Henry u1, Stef u2), 1 court de 3 créneaux : la 3e place dépend de leurs minimums.
+  const publish = async (ruleOver: Partial<BookingRule> = {}) => {
+    vi.mocked(saveRosterFinal).mockClear();
+    await publishFinalRoster({
+      deps: deps as GraphDependencies,
+      job: job(),
+      snapshot,
+      rule: { ...rule, maxPlayersPerCourt: 3, ...ruleOver },
+      ruleLabel: "Samedi",
+      notifyJid: GROUP,
+      groups: [planGroup("9H00", [booking("s1", "9H00"), booking("s2", "9H45"), booking("s3", "10H30")])],
+      failures: [],
+      realBooking: true,
+      ...texts,
+    });
+    return vi.mocked(saveRosterFinal).mock.calls[0]![2].hours[0];
+  };
+
+  beforeEach(() => {
+    vi.mocked(listPollVoteEvents).mockReset().mockResolvedValue([]);
+    vi.mocked(loadPlaySlotsConfig).mockReset().mockResolvedValue({ defaults, overrides: new Map() });
+  });
+
+  it("minimum par défaut : une 3e place", async () => {
+    expect(await publish()).toEqual({ time: "9H00", capacity: 3 });
+  });
+
+  it("préférence /players d'un inscrit prise en compte par son userId", async () => {
+    vi.mocked(loadPlaySlotsConfig).mockResolvedValue({ defaults, overrides: new Map([["u1", { minSlots: 3, maxSlots: 3 }]]) });
+    expect(await publish()).toEqual({ time: "9H00", capacity: 2 });
+  });
+
+  it("maxPlayersPerCourt de la règle respecté", async () => {
+    expect(await publish({ maxPlayersPerCourt: 2 })).toEqual({ time: "9H00", capacity: 2 });
+  });
+
+  it("préférences illisibles : défauts, l'étape continue", async () => {
+    vi.mocked(loadPlaySlotsConfig).mockRejectedValue(new Error("db"));
+    expect(await publish()).toEqual({ time: "9H00", capacity: 3 });
   });
 });
