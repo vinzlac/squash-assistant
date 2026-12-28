@@ -7,6 +7,8 @@ poussé le 2026-09-08 ; nécessite resa-squash `044aaee` et huddle-bot `d9f590b`
 Contexte complet : ADR-026 et la règle « QR d'accès au club dans le groupe » de
 [`docs/spec/regles-fonctionnelles.md`](../spec/regles-fonctionnelles.md) §6.
 
+> **2026-12-28** : les QR ne partent plus avec l'annonce ni la confirmation à J-5, mais le jour du match avec le rappel (ADR-026, amendement).
+
 ## Ce qui est attendu
 
 - [ ] Le groupe WhatsApp de la règle reçoit l'annonce habituelle, **puis une image de QR code

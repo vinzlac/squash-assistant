@@ -36,7 +36,7 @@ vi.mock("../roster/finalRoster.js", async (importOriginal) => {
   return { ...actual, computeLiveRosters: vi.fn(actual.computeLiveRosters) };
 });
 vi.mock("../graph/bookingQr.js", () => ({
-  sendBookingQrCodes: vi.fn(async () => 1),
+  sendQrCodesWithRetry: vi.fn(async () => {}),
 }));
 vi.mock("../telegram/telegram.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../telegram/telegram.js")>();
@@ -55,7 +55,7 @@ import {
 import { loadBookingRules } from "../bookingRules.js";
 import { getResponses, sendMessage, unpinMessage } from "../mcp/huddleBot.js";
 import { listGroupMembers, lookupPlayerByPhone } from "../mcp/resaSquash.js";
-import { sendBookingQrCodes } from "../graph/bookingQr.js";
+import { sendQrCodesWithRetry } from "../graph/bookingQr.js";
 import { listPollVoteEvents, mergeRosterIdentities } from "../roster/rosterStore.js";
 import { computeLiveRosters } from "../roster/finalRoster.js";
 import { sendTelegramMessage, waitForGoConfirmation } from "../telegram/telegram.js";
@@ -70,6 +70,14 @@ import {
   triggerStartReminders,
 } from "./scheduler.js";
 import { START_REMINDER_SINCE, startReminderOffsetMinutes } from "./startReminder.js";
+
+/** Le jour du match des jobs de test (2026-08-11) : seul jour où les QR partent. */
+function onMatchDay(): void {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-08-11T08:30:00Z") });
+}
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function rule(overrides: Partial<BookingRule> = {}): BookingRule {
   return {
@@ -127,6 +135,7 @@ function job(overrides: Partial<JobRun> = {}): JobRun {
     auto: true,
     nextDayReminderSentAt: null,
     startReminderSentAt: null,
+    qrPending: null,
     pollClosedAt: null,
     recapMsgId: null,
     recapJid: null,
@@ -541,8 +550,9 @@ describe("triggerBookingConfirmation", () => {
     });
 
     it("réservation réelle : message et QR vont au même groupe de confirmation", async () => {
+      onMatchDay();
       vi.mocked(sendMessage).mockClear();
-      vi.mocked(sendBookingQrCodes).mockClear();
+      vi.mocked(sendQrCodesWithRetry).mockClear();
       vi.mocked(findActiveJobRunForDate).mockResolvedValue(job());
 
       await triggerBookingConfirmation(
@@ -555,12 +565,12 @@ describe("triggerBookingConfirmation", () => {
       );
 
       expect(sendMessage).toHaveBeenCalledWith(huddleBot.client, "confirm@g.us", expect.stringContaining("Oui au sondage"));
-      expect(sendBookingQrCodes).toHaveBeenCalledWith(expect.anything(), "confirm@g.us", expect.any(Array));
+      expect(sendQrCodesWithRetry).toHaveBeenCalledWith(expect.anything(), expect.any(String), "confirm@g.us", expect.any(Array));
     });
 
     it("dry-run : aucun QR, message au groupe de confirmation", async () => {
       vi.mocked(sendMessage).mockClear();
-      vi.mocked(sendBookingQrCodes).mockClear();
+      vi.mocked(sendQrCodesWithRetry).mockClear();
       vi.mocked(findActiveJobRunForDate).mockResolvedValue(job());
 
       await triggerBookingConfirmation(
@@ -573,12 +583,13 @@ describe("triggerBookingConfirmation", () => {
       );
 
       expect(sendMessage).toHaveBeenCalledWith(huddleBot.client, "confirm@g.us", expect.any(String));
-      expect(sendBookingQrCodes).not.toHaveBeenCalled();
+      expect(sendQrCodesWithRetry).not.toHaveBeenCalled();
     });
   });
 
   it("rejoue les QR d’accès avec un lien neuf (celui de la veille a expiré)", async () => {
-    vi.mocked(sendBookingQrCodes).mockClear();
+    onMatchDay();
+    vi.mocked(sendQrCodesWithRetry).mockClear();
     const activeJob = job();
     vi.mocked(findActiveJobRunForDate).mockResolvedValue(activeJob);
     const graph = {
@@ -611,13 +622,14 @@ describe("triggerBookingConfirmation", () => {
     await triggerBookingConfirmation(rule(), graph, telegram, {} as never, huddleBot, resaSquash);
 
     // s2 est hors fenêtre : jamais réservé, donc pas de QR.
-    expect(sendBookingQrCodes).toHaveBeenCalledWith(expect.anything(), "g@test", [
+    expect(sendQrCodesWithRetry).toHaveBeenCalledWith(expect.anything(), expect.any(String), "g@test", [
       expect.objectContaining({ sessionId: "s1" }),
     ]);
   });
 
   it("réservation partielle : le rappel et les QR ignorent les lignes refusées (2026-09-09)", async () => {
-    vi.mocked(sendBookingQrCodes).mockClear();
+    onMatchDay();
+    vi.mocked(sendQrCodesWithRetry).mockClear();
     const activeJob = job();
     vi.mocked(findActiveJobRunForDate).mockResolvedValue(activeJob);
     const graph = {
@@ -665,13 +677,47 @@ describe("triggerBookingConfirmation", () => {
 
     expect(sendMessage).toHaveBeenCalledWith(expect.anything(), "g@test", expect.stringContaining("Court 4 : 18H45-19H30"));
     expect(sendMessage).not.toHaveBeenCalledWith(expect.anything(), "g@test", expect.stringContaining("Court 3"));
-    expect(sendBookingQrCodes).toHaveBeenCalledWith(expect.anything(), "g@test", [
+    expect(sendQrCodesWithRetry).toHaveBeenCalledWith(expect.anything(), expect.any(String), "g@test", [
       expect.objectContaining({ sessionId: "s1" }),
     ]);
   });
 
+  it("réservation réelle avant le jour du match : confirmation sans QR (TeamR ne les a pas encore)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-08-04T08:30:00Z") });
+    vi.mocked(sendMessage).mockClear();
+    vi.mocked(sendQrCodesWithRetry).mockClear();
+    vi.mocked(findActiveJobRunForDate).mockResolvedValue(job());
+    const graph = {
+      getState: vi.fn().mockResolvedValue({
+        next: [],
+        values: {
+          pollRequestId: "poll-1",
+          confirmedPlayerIdsByTime: { "18H45": ["vincent"] },
+          bookingPlanGroups: [
+            {
+              startTime: "18H45",
+              outOfWindowSessionIds: [],
+              plan: {
+                proposedBookings: [{ sessionId: "s1", court: 4, userId: "vincent", partnerId: "stephane", slotTime: "18H45", slotEndTime: "19H30" }],
+                warnings: [],
+                meta: {} as never,
+              },
+            },
+          ],
+          goConfirmed: true,
+          dryRun: false,
+        },
+      }),
+    } as unknown as PipelineGraph;
+
+    await triggerBookingConfirmation(rule(), graph, telegram, {} as never, huddleBot, resaSquash);
+
+    expect(sendMessage).toHaveBeenCalledOnce();
+    expect(sendQrCodesWithRetry).not.toHaveBeenCalled();
+  });
+
   it("ne rejoue pas de QR pour un job resté en dry-run", async () => {
-    vi.mocked(sendBookingQrCodes).mockClear();
+    vi.mocked(sendQrCodesWithRetry).mockClear();
     const activeJob = job();
     vi.mocked(findActiveJobRunForDate).mockResolvedValue(activeJob);
     const graph = {
@@ -702,7 +748,7 @@ describe("triggerBookingConfirmation", () => {
 
     await triggerBookingConfirmation(rule(), graph, telegram, {} as never, huddleBot, resaSquash);
 
-    expect(sendBookingQrCodes).not.toHaveBeenCalled();
+    expect(sendQrCodesWithRetry).not.toHaveBeenCalled();
   });
 
   it("n'expose pas les prête-noms mobilisés par le plan dans le rappel du groupe", async () => {
@@ -800,7 +846,7 @@ describe("triggerStartReminders", () => {
     vi.mocked(claimStartReminder).mockReset().mockResolvedValue(true);
     vi.mocked(releaseStartReminder).mockReset().mockResolvedValue(undefined);
     vi.mocked(sendMessage).mockReset().mockResolvedValue({});
-    vi.mocked(sendBookingQrCodes).mockClear();
+    vi.mocked(sendQrCodesWithRetry).mockClear();
     vi.mocked(sendTelegramMessage).mockClear();
     vi.mocked(listGroupMembers).mockReset().mockResolvedValue({ members: [] });
   });
@@ -811,7 +857,7 @@ describe("triggerStartReminders", () => {
     expect(findActiveJobRunForDate).toHaveBeenCalledWith(expect.anything(), "test-rule", "2026-08-11");
     expect(claimStartReminder).toHaveBeenCalledWith({}, JOB_ID);
     expect(sendMessage).toHaveBeenCalledWith(huddleBot.client, "confirm@g.us", expect.stringMatching(/^⏰ Rappel — Squash aujourd'hui \(mardi\)/));
-    expect(sendBookingQrCodes).toHaveBeenCalledWith(expect.anything(), "confirm@g.us", expect.any(Array));
+    expect(sendQrCodesWithRetry).toHaveBeenCalledWith(expect.anything(), expect.any(String), "confirm@g.us", expect.any(Array));
     expect(sendTelegramMessage).toHaveBeenCalledWith(telegram, "[test-rule] Rappel avant match envoyé pour le 2026-08-11 (WhatsApp confirm@g.us).");
   });
 
@@ -869,10 +915,10 @@ describe("triggerStartReminders", () => {
     expect(releaseStartReminder).toHaveBeenCalledTimes(2);
     const errorLogs = vi.mocked(sendTelegramMessage).mock.calls.filter(([, text]) => String(text).includes("Rappel avant match non envoyé"));
     expect(errorLogs).toHaveLength(1);
-    expect(sendBookingQrCodes).not.toHaveBeenCalled();
+    expect(sendQrCodesWithRetry).not.toHaveBeenCalled();
 
     await triggerStartReminders(dueNow, announcedGraph(), telegram, {} as never, huddleBot, resaSquash);
-    expect(sendBookingQrCodes).toHaveBeenCalledTimes(1);
+    expect(sendQrCodesWithRetry).toHaveBeenCalledTimes(1);
   });
 
   it("échec de la libération après un échec d'envoi : log Telegram « rappel perdu » une fois, sans lever", async () => {
@@ -884,7 +930,7 @@ describe("triggerStartReminders", () => {
     errorSpy.mockRestore();
     const logs = vi.mocked(sendTelegramMessage).mock.calls.filter(([, text]) => String(text).includes("Rappel avant match perdu"));
     expect(logs).toHaveLength(1);
-    expect(sendBookingQrCodes).not.toHaveBeenCalled();
+    expect(sendQrCodesWithRetry).not.toHaveBeenCalled();
   });
 
   it("échec de construction du message avant l'envoi : la ligne n'est pas réservée (retry au tick suivant)", async () => {
@@ -906,7 +952,7 @@ describe("triggerStartReminders", () => {
   it("dry-run vers un groupe de test : rappel dry-run, sans QR", async () => {
     await triggerStartReminders(dueNow, announcedGraph({ dryRun: true }), telegram, {} as never, huddleBot, resaSquash);
     expect(sendMessage).toHaveBeenCalledWith(huddleBot.client, "confirm@g.us", expect.stringMatching(/^⏰ Rappel \(dry-run — aucun court réservé\)/));
-    expect(sendBookingQrCodes).not.toHaveBeenCalled();
+    expect(sendQrCodesWithRetry).not.toHaveBeenCalled();
   });
 
   it("job non annoncé le jour cible : un seul log Telegram sur plusieurs ticks, aucun envoi", async () => {

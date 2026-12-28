@@ -59,6 +59,7 @@ function job(overrides: Partial<JobRun> = {}): JobRun {
     auto: true,
     nextDayReminderSentAt: null,
     startReminderSentAt: null,
+    qrPending: null,
     pollClosedAt: null,
     recapMsgId: null,
     recapJid: null,

@@ -241,7 +241,7 @@ export function RuleForm({
           />
         </label>
         <p className="muted">
-          Le jour du match, même contenu que la confirmation (avec les QR en réservation réelle), envoyé dans le groupe de
+          Le jour du match, même contenu que la confirmation, plus les QR d&apos;accès en réservation réelle (TeamR ne les fournit pas avant : sans rappel, une réservation prise avant le jour du match n&apos;aura pas de QR), envoyé dans le groupe de
           confirmation ci-dessous, à ±10 min près. Inactif si la décision a lieu le jour du match.
         </p>
         <ReservationNotifyGroupField
@@ -250,7 +250,7 @@ export function RuleForm({
           initialNotifyJid={source?.confirmationNotifyWhatsappGroupJid ?? null}
           groups={whatsappGroups}
           legend="Groupe de confirmation des réservations"
-          description="Destinataire de la confirmation WhatsApp du jour J et de ses QR codes (étape 5) — réglage indépendant de l'annonce (étape 4) : modifier l'un ne déplace pas l'autre. Les QR envoyés avec l'annonce restent sur le groupe de l'annonce."
+          description="Destinataire de la confirmation WhatsApp (étape 5), du rappel avant le match et de ses QR codes (étape 6) — réglage indépendant de l'annonce (étape 4) : modifier l'un ne déplace pas l'autre."
           modeFieldName="confirmationNotifyMode"
           jidFieldName="confirmationNotifyWhatsappGroupJid"
         />

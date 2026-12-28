@@ -28,7 +28,7 @@ const DEFAULT_DESCRIPTION =
 /**
  * Choix d'un destinataire WhatsApp : soit le groupe du sondage,
  * soit un autre groupe WhatsApp sélectionné dans la liste huddle-bot.
- * Utilisé pour l'annonce (étape 4) et pour la confirmation + QR (étape 5, ADR-035).
+ * Utilisé pour l'annonce (étape 4) et pour la confirmation, le rappel et les QR (étapes 5-6, ADR-035).
  */
 export function ReservationNotifyGroupField({
   pollGroupJid,

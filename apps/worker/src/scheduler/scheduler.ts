@@ -12,7 +12,7 @@ import {
   resolveConfirmationNotifyJid,
 } from "../graph/nodes/announce.js";
 import { countUnbookedConfirmedPlayersByTime, reservedBookings } from "../graph/unbookedPlayers.js";
-import { sendBookingQrCodes } from "../graph/bookingQr.js";
+import { sendQrCodesWithRetry } from "../graph/bookingQr.js";
 import { getBookingRuleById, loadBookingRules } from "../bookingRules.js";
 import { sendPollWithRetry } from "./pollRetry.js";
 import {
@@ -37,6 +37,7 @@ import type { Identities } from "@squash-assistant/db/rosterTypes";
 import { sendMessage, unpinMessage } from "../mcp/huddleBot.js";
 import { sendTelegramMessage, waitForGoConfirmation, type TelegramConfig } from "../telegram/telegram.js";
 import { resolveCronDecisionPlan } from "./cronDecisionPlan.js";
+import { retryPendingQrs } from "./pendingQr.js";
 import { reloadScheduler, startCronRegistry } from "./cronRegistry.js";
 import { isRecapUnpinDue, isRecapUnpinStale } from "./recapUnpin.js";
 import { triggerRosterRefresh } from "./rosterTick.js";
@@ -254,10 +255,10 @@ export async function triggerBookingConfirmation(
   const notifyJid = resolveConfirmationNotifyJid(rule);
   await sendMessage(huddleBot.client, notifyJid, message);
 
-  // Le QR de l'annonce n'est valable que quelques minutes : on en redemande un neuf.
-  if (status.values.dryRun === false) {
+  // TeamR ne génère le QR que peu avant le match : avant, c'est le rappel qui l'enverra.
+  if (status.values.dryRun === false && job.targetDate === computeTargetDate(new Date(), 0)) {
     const bookings = reservedBookings(status.values.bookingPlanGroups ?? [], status.values.reservationFailures ?? []);
-    await sendBookingQrCodes({ resaSquash, huddleBot }, notifyJid, bookings);
+    await sendQrCodesWithRetry({ db, telegram, resaSquash, huddleBot }, job.id, notifyJid, bookings);
   }
 
   await markNextDayReminderSent(db, job.id);
@@ -300,6 +301,9 @@ async function runMinuteTick(
   });
   await triggerRosterRefresh(now, graph, telegram, db, huddleBot, resaSquash).catch((err) => {
     console.error("[scheduler] tick du roster échec :", err);
+  });
+  await retryPendingQrs(now, { db, telegram, huddleBot, resaSquash }).catch((err) => {
+    console.error("[scheduler] tick des QR manquants échec :", err);
   });
 }
 
@@ -462,7 +466,7 @@ async function sendStartReminderIfDue(
 
   if (realBooking) {
     const bookings = reservedBookings(status.values.bookingPlanGroups ?? [], status.values.reservationFailures ?? []);
-    await sendBookingQrCodes({ resaSquash, huddleBot }, notifyJid, bookings);
+    await sendQrCodesWithRetry({ db, telegram, resaSquash, huddleBot }, job.id, notifyJid, bookings);
   }
   await sendTelegramMessage(telegram, `[${rule.id}] Rappel avant match envoyé pour le ${today} (WhatsApp ${notifyJid}).`);
 }

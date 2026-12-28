@@ -1,5 +1,6 @@
-import { and, desc, eq, gte, isNotNull, isNull, lt, lte, ne, or } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { Database } from "@squash-assistant/db/client";
+import type { PendingQr } from "@squash-assistant/db/rosterTypes";
 import { jobRuns, type BookingRule, type JobRun } from "@squash-assistant/db/schema";
 import { parisCalendarDayBoundsUtc } from "./scheduler/weekKey.js";
 
@@ -250,6 +251,36 @@ export async function claimStartReminder(db: Database, jobId: string): Promise<b
 /** Annule la réservation après un échec de `sendMessage` — le tick suivant réessaiera. */
 export async function releaseStartReminder(db: Database, jobId: string): Promise<void> {
   await db.update(jobRuns).set({ startReminderSentAt: null }).where(eq(jobRuns.id, jobId));
+}
+
+/** Ajoute des QR à redemander, sans écraser ceux qu'une autre étape aurait mémorisés entre-temps. */
+export async function addJobRunQrPending(db: Database, jobId: string, items: PendingQr[]): Promise<void> {
+  await db
+    .update(jobRuns)
+    .set({ qrPending: sql`coalesce(${jobRuns.qrPending}, '[]'::jsonb) || ${JSON.stringify(items)}::jsonb` })
+    .where(eq(jobRuns.id, jobId));
+}
+
+/** Jobs non annulés ayant des QR à redemander. */
+export async function listJobRunsWithQrPending(db: Database): Promise<JobRun[]> {
+  return db.select().from(jobRuns).where(and(isNotNull(jobRuns.qrPending), isNull(jobRuns.cancelledAt)));
+}
+
+/**
+ * Retire et renvoie les QR à redemander (verrou de ligne : un seul tick ou pod les obtient, jamais deux
+ * images). Vide si un autre les a déjà pris ou si le job est annulé.
+ */
+export async function takeJobRunQrPending(db: Database, jobId: string): Promise<PendingQr[]> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ qrPending: jobRuns.qrPending })
+      .from(jobRuns)
+      .where(and(eq(jobRuns.id, jobId), isNotNull(jobRuns.qrPending), isNull(jobRuns.cancelledAt)))
+      .for("update");
+    if (!row?.qrPending) return [];
+    await tx.update(jobRuns).set({ qrPending: null }).where(eq(jobRuns.id, jobId));
+    return row.qrPending;
+  });
 }
 
 /**
