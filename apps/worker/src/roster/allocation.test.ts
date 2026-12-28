@@ -172,6 +172,14 @@ describe("applyMoves", () => {
     ]);
   });
 
+  it("place jamais prise et place libérée : le nouveau prend la première, sans « remplace »", () => {
+    const start = initialRosters([{ time: "9H00", capacity: 3 }], { A: v("9H00", 1), B: v("9H00", 2) }, name);
+    const out = applyMoves(start, [{ key: "A", option: null }, { key: "N1", option: "9H00" }, { key: "N2", option: "9H00" }], CANDIDATES);
+    const slots = hour(out, "9H00").slots;
+    expect(slots.find((s) => s.key === "N1")!.replaces).toBeNull();
+    expect(slots.find((s) => s.key === "N2")!.replaces).toBe("A");
+  });
+
   it("pureté : rejouer applyMoves sur les mêmes entrées donne un résultat identique et n'altère pas l'entrée", () => {
     const start = four();
     const snapshot = structuredClone(start);

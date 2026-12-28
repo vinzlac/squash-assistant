@@ -1,11 +1,15 @@
 import type { BookingRule, JobRun } from "@squash-assistant/db/schema";
-import type { HourCapacity, Identities, RosterFinal, RosterPlanSnapshot } from "@squash-assistant/db/rosterTypes";
+import type { HourCapacity, Identities, RosterFinal, RosterPlanSnapshot, VoterKey } from "@squash-assistant/db/rosterTypes";
 import type { GraphDependencies } from "../graph/dependencies.js";
 import type { BookingPlanGroup, ReservationFailure } from "../graph/state.js";
 import { reservedBookings } from "../graph/unbookedPlayers.js";
+import { MAX_PLAYERS_PER_COURT_GROUP } from "../planning/constants.js";
+import { loadPlaySlotsConfig } from "../planning/loadPlayerPlaySlots.js";
+import { DEFAULT_PLAY_SLOTS, resolvePlayerPlaySlots } from "../planning/playerPlaySlots.js";
 import { applyMoves, initialRosters, type HourRoster } from "./allocation.js";
 import { publishRoster, type RosterPhase } from "./publishRoster.js";
 import { notifyVoteAnomalies, resolveNewIdentities } from "./refreshVotes.js";
+import { placesByHour, type ReservedLine } from "./reservedPlaces.js";
 import { buildFinalRosterMessage, buildProvisionalRosterMessage, rosterDisplayName } from "./rosterMessage.js";
 import { listPollVoteEvents, saveRosterFinal } from "./rosterStore.js";
 import { applyVoteEvents, photoState } from "./voteLedger.js";
@@ -25,8 +29,9 @@ export interface LiveRosters {
 
 /**
  * Base du roster définitif. Par heure candidate ayant au moins un « oui » au plan : capacité = nombre
- * de « oui » si le groupe du plan de cette heure a au moins une ligne réellement prise (ni refusée,
- * ni hors fenêtre), sinon 0 — refus total ou votants tous déplacés (R1-5).
+ * de « oui », plus les places que le temps réservé permet encore (`placesByHour`), si le groupe du plan
+ * de cette heure a au moins une ligne réellement prise (ni refusée, ni hors fenêtre), sinon 0 — refus
+ * total ou votants tous déplacés (R1-5).
  */
 export function buildRosterFinal(input: {
   snapshot: RosterPlanSnapshot;
@@ -38,23 +43,42 @@ export function buildRosterFinal(input: {
   courtsBlock: string;
   failuresNote: string;
   capacityNote: string;
+  /** Minimum de créneaux d'un inscrit (préférences `/players`). Absent : `defaultMinSlots`. */
+  minSlotsOf?: (key: VoterKey) => number;
+  defaultMinSlots?: number;
+  maxPlayersPerCourt?: number;
 }): RosterFinal {
   const { snapshot, groups, failures, candidateStartTimes, realBooking, title, courtsBlock, failuresNote, capacityNote } = input;
+  const defaultMinSlots = input.defaultMinSlots ?? DEFAULT_PLAY_SLOTS.defaultMinPlaySlots;
   const yesCount = (time: string): number => Object.values(snapshot.state).filter((v) => v.option === time).length;
   // Une heure a une place dès qu'un court réellement pris accueille ses joueurs : ses propres
   // lignes, ou une session ouverte à une autre heure où ils jouent (courtGroups, ADR-039).
-  const reservedIds = new Set(reservedBookings(groups, failures).map((b) => b.sessionId));
-  const hasReserved = (time: string): boolean =>
-    groups
-      .filter((g) => g.startTime === time)
-      .some(
-        (g) =>
-          g.plan.proposedBookings.some((b) => reservedIds.has(b.sessionId)) ||
-          (g.plan.meta?.courtGroups ?? []).some((cg) => cg.members.length > 0 && cg.sessionIds.some((id) => reservedIds.has(id))),
-      );
+  const reserved = reservedBookings(groups, failures);
+  const linesOf = (time: string): ReservedLine[] => {
+    const ids = new Set(
+      groups
+        .filter((g) => g.startTime === time)
+        .flatMap((g) => [
+          ...g.plan.proposedBookings.map((b) => b.sessionId),
+          ...(g.plan.meta?.courtGroups ?? []).filter((cg) => cg.members.length > 0).flatMap((cg) => cg.sessionIds),
+        ]),
+    );
+    return reserved.filter((b) => ids.has(b.sessionId)).map((b) => ({ id: b.sessionId, time: b.slotTime }));
+  };
+  const linesByHour = new Map(candidateStartTimes.map((time) => [time, linesOf(time)]));
+  const servedTimes = new Set(candidateStartTimes.filter((time) => yesCount(time) > 0 && linesByHour.get(time)!.length > 0));
+  const places = placesByHour({
+    voters: Object.entries(snapshot.state).flatMap(([key, { option }]) =>
+      option !== null && servedTimes.has(option) ? [{ time: option, minSlots: input.minSlotsOf?.(key) ?? defaultMinSlots }] : [],
+    ),
+    linesByHour,
+    candidateStartTimes,
+    defaultMinSlots,
+    maxPlayersPerCourt: input.maxPlayersPerCourt ?? MAX_PLAYERS_PER_COURT_GROUP,
+  });
   const hours: HourCapacity[] = candidateStartTimes
     .filter((time) => yesCount(time) > 0)
-    .map((time) => ({ time, capacity: hasReserved(time) ? yesCount(time) : 0 }));
+    .map((time) => ({ time, capacity: places.get(time) ?? 0 }));
   return { base: snapshot, hours, realBooking, title, courtsBlock, failuresNote, capacityNote };
 }
 
@@ -123,6 +147,12 @@ export async function publishFinalRoster(input: {
   capacityNote: string;
 }): Promise<{ text: string; sent: boolean }> {
   const { deps, job, snapshot, rule, ruleLabel, notifyJid, groups, failures, realBooking, title, courtsBlock, failuresNote, capacityNote } = input;
+  // Les courts sont déjà réservés : une lecture ratée des préférences ne doit pas faire échouer l'étape.
+  const playSlots = await loadPlaySlotsConfig(deps.db).catch((err) => {
+    console.error(`[${rule.id}] Préférences de temps de jeu illisibles, places du roster calculées avec les défauts :`, err);
+    return { defaults: DEFAULT_PLAY_SLOTS, overrides: new Map() };
+  });
+  const minSlotsOf = (userId: string): number => resolvePlayerPlaySlots(userId, playSlots.defaults, playSlots.overrides).minSlots;
   const final = buildRosterFinal({
     snapshot,
     groups,
@@ -133,6 +163,9 @@ export async function publishFinalRoster(input: {
     courtsBlock,
     failuresNote,
     capacityNote,
+    minSlotsOf: (key) => minSlotsOf(job.rosterIdentities?.[key]?.userId ?? ""),
+    defaultMinSlots: minSlotsOf(""),
+    maxPlayersPerCourt: rule.maxPlayersPerCourt,
   });
   await saveRosterFinal(deps.db, job.id, final);
 

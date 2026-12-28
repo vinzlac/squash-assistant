@@ -38,8 +38,8 @@ function occupied(key: VoterKey): SeatSlot {
 
 /**
  * Roster de départ : par heure, les votants triés (spec §4.5, P1-17) ; les `capacity` premiers sont inscrits.
- * Invariant attendu : capacity ≤ nombre de votants de l'heure dans `state`. Si capacity est plus grand,
- * l'écart est complété par des slots libres sans mémoire (key, freedBy, freedSeq à null).
+ * Si capacity dépasse le nombre de votants (temps réservé pour plus de joueurs), l'écart est complété
+ * par des places jamais prises (key, freedBy, freedSeq à null).
  */
 export function initialRosters(
   hours: HourCapacity[],
@@ -114,7 +114,8 @@ function enter(rosters: HourRoster[], key: VoterKey, time: string, candidates: s
     if (roster.time !== time) return roster;
     const free = roster.slots.flatMap((s, i) => (s.key === null ? [{ s, i }] : []));
     const own = free.find(({ s }) => s.freedBy === key);
-    const oldest = [...free].sort((a, b) => (a.s.freedSeq ?? 0) - (b.s.freedSeq ?? 0))[0];
+    // Une place jamais prise passe avant une place libérée : personne n'est « remplacé » tant qu'il y en a une.
+    const oldest = [...free].sort((a, b) => (a.s.freedSeq ?? -1) - (b.s.freedSeq ?? -1))[0];
     const chosen = own ?? oldest;
     if (!chosen) return { ...roster, waiting: [...roster.waiting, key] };
     const seat: SeatSlot = { key, replaces: own ? null : chosen.s.freedBy, freedBy: null, freedSeq: null };
