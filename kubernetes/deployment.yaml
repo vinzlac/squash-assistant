@@ -33,7 +33,7 @@ spec:
       # sans risque à chaque redémarrage de pod.
       initContainers:
         - name: migrate
-          image: ghcr.io/vinzlac/squash-assistant:4fa71d01aa8f39f3a043a7aaba98c3653664b075
+          image: ghcr.io/vinzlac/squash-assistant:1e0753ddb4ba981fa31ac0c9f96ba210d7d75cc3
           imagePullPolicy: Always
           command: ["node", "packages/db/dist/migrate.js"]
           envFrom:
@@ -44,7 +44,7 @@ spec:
             readOnlyRootFilesystem: false
       containers:
         - name: app
-          image: ghcr.io/vinzlac/squash-assistant:4fa71d01aa8f39f3a043a7aaba98c3653664b075
+          image: ghcr.io/vinzlac/squash-assistant:1e0753ddb4ba981fa31ac0c9f96ba210d7d75cc3
           imagePullPolicy: Always
           ports:
             - containerPort: 8080
