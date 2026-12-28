@@ -1,6 +1,6 @@
 import { boolean, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
-import type { Identities, RosterFinal, RosterOrphan, RosterPlanSnapshot, VotePhoto } from "./rosterTypes.js";
+import type { Identities, RosterFinal, PendingQr, RosterOrphan, RosterPlanSnapshot, VotePhoto } from "./rosterTypes.js";
 
 // ─── Booking Rules ───────────────────────────────────────────────────────────
 // Une règle associe un groupe WhatsApp à un groupe resa-squash pour un créneau
@@ -81,8 +81,8 @@ export interface BookingRule {
    */
   reservationNotifyWhatsappGroupJid: string | null;
   /**
-   * Groupe WhatsApp destinataire de la confirmation des réservations et de ses QR
-   * (étape 5, `nextDayReminderEnabled`) — réglage distinct de l'annonce (ADR-035).
+   * Groupe WhatsApp destinataire de la confirmation des réservations (étape 5,
+   * `nextDayReminderEnabled`), du rappel et des QR (étape 6) — réglage distinct de l'annonce (ADR-035).
    * `null` = même groupe que le sondage (`whatsappGroupJid`).
    */
   confirmationNotifyWhatsappGroupJid: string | null;
@@ -232,6 +232,8 @@ export const jobRuns = pgTable("job_runs", {
   nextDayReminderSentAt: timestamp("next_day_reminder_sent_at"),
   /** Rappel avant le match envoyé (ou en cours d'envoi : réservation atomique avant `sendMessage`) — null sinon. */
   startReminderSentAt: timestamp("start_reminder_sent_at"),
+  /** QR d'accès encore à envoyer le jour du match (TeamR ne les avait pas) — null sinon. */
+  qrPending: jsonb("qr_pending").$type<PendingQr[]>(),
   // ─── Roster vivant (spec 2026-10-24-roster-desistements) ───
   /** Photo des votes prise à la collecte — non nul = mode roster (sondage conservé). */
   rosterPhoto: jsonb("roster_photo").$type<VotePhoto>(),

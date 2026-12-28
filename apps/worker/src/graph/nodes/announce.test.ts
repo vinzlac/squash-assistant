@@ -61,7 +61,7 @@ vi.mock("../../bookingRules.js", () => ({
 }));
 
 vi.mock("../bookingQr.js", () => ({
-  sendBookingQrCodes: vi.fn(async () => 1),
+  sendQrCodesWithRetry: vi.fn(async () => {}),
 }));
 
 vi.mock("../pinning.js", () => ({
@@ -112,11 +112,17 @@ const { listGroupMembers, listMyFavorites, listMyGroups, reserveSlot, cancelRese
 );
 const { McpToolError } = await import("../../mcp/client.js");
 const { computeJobPlan } = await import("../computeJobPlan.js");
-const { sendBookingQrCodes } = await import("../bookingQr.js");
+const { sendQrCodesWithRetry } = await import("../bookingQr.js");
 const { pinBestEffort } = await import("../pinning.js");
 const { setJobRunAnnounceInfo, getJobRunById } = await import("../../jobRuns.js");
 const { saveRosterFinal } = await import("../../roster/rosterStore.js");
 const { publishRoster } = await import("../../roster/publishRoster.js");
+
+/** Jour du match des états de test : seul jour où les QR partent. */
+const MATCH_DAY = new Date("2026-07-21T08:00:00Z");
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function rule(overrides: Partial<BookingRule> = {}): BookingRule {
   return {
@@ -321,8 +327,9 @@ describe("createAnnounceNode", () => {
     expect(result.announceMessage).toBeUndefined();
   });
 
-  it("réservation réelle : envoie les QR d’accès dans le groupe, après l’annonce", async () => {
-    vi.mocked(sendBookingQrCodes).mockClear();
+  it("réservation réelle le jour du match : envoie les QR d’accès dans le groupe, après l’annonce", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: MATCH_DAY });
+    vi.mocked(sendQrCodesWithRetry).mockClear();
     vi.mocked(reserveSlot).mockResolvedValue({} as never);
     const state: PipelineStateType = {
       bookingRule: rule(),
@@ -342,15 +349,74 @@ describe("createAnnounceNode", () => {
 
     await createAnnounceNode(deps())(state);
 
-    expect(sendBookingQrCodes).toHaveBeenCalledWith(
+    expect(sendQrCodesWithRetry).toHaveBeenCalledWith(
       expect.anything(),
+      "job-1",
       "group@test",
       [expect.objectContaining({ sessionId: "s1", court: 4 })],
     );
   });
 
+  it.each([
+    ["rappel activé vers ce groupe", { startReminderEnabled: true }, true],
+    ["rappel désactivé", { startReminderEnabled: false }, false],
+    ["rappel envoyé dans un autre groupe", { startReminderEnabled: true, confirmationNotifyWhatsappGroupJid: "autre@g.us" }, false],
+  ])("réservation réelle avant le jour du match, %s : aucun QR, mention adaptée", async (_label, overrides, hinted) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-14T20:00:00Z") });
+    vi.mocked(sendQrCodesWithRetry).mockClear();
+    vi.mocked(sendMessage).mockClear();
+    vi.mocked(reserveSlot).mockResolvedValue({} as never);
+    const state: PipelineStateType = {
+      bookingRule: rule(overrides),
+      jobRunId: "job-1",
+      targetDate: "2026-07-21",
+      pollRequestId: "poll-1",
+      clubClosed: false,
+      confirmedPlayerIdsByTime: { "18H45": ["vincent", "stephane"] },
+      volunteerSubstituteIds: [],
+      unresolvedVoters: [], voterNames: {},
+      bookingPlanGroups: [group()],
+      goConfirmed: true,
+      dryRun: false,
+      announceMessage: undefined,
+      reservationFailures: undefined,
+    };
+
+    await createAnnounceNode(deps())(state);
+
+    expect(sendQrCodesWithRetry).not.toHaveBeenCalled();
+    const text = String(vi.mocked(sendMessage).mock.calls[0]![2]);
+    expect(text.includes("QR d'accès envoyés ici le jour du match")).toBe(hinted);
+  });
+
+  it("jour du match avec rappel vers ce groupe : le rappel enverra les QR, pas l'annonce (pas de doublon)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: MATCH_DAY });
+    vi.mocked(sendQrCodesWithRetry).mockClear();
+    vi.mocked(sendMessage).mockClear();
+    vi.mocked(reserveSlot).mockResolvedValue({} as never);
+    const state: PipelineStateType = {
+      bookingRule: rule({ startReminderEnabled: true }),
+      jobRunId: "job-1",
+      targetDate: "2026-07-21",
+      pollRequestId: "poll-1",
+      clubClosed: false,
+      confirmedPlayerIdsByTime: { "18H45": ["vincent", "stephane"] },
+      volunteerSubstituteIds: [],
+      unresolvedVoters: [], voterNames: {},
+      bookingPlanGroups: [group()],
+      goConfirmed: true,
+      dryRun: false,
+      announceMessage: undefined,
+      reservationFailures: undefined,
+    };
+
+    await createAnnounceNode(deps())(state);
+
+    expect(sendQrCodesWithRetry).not.toHaveBeenCalled();
+  });
+
   it("dry-run : aucun QR envoyé (rien n’est réservé, donc rien à ouvrir)", async () => {
-    vi.mocked(sendBookingQrCodes).mockClear();
+    vi.mocked(sendQrCodesWithRetry).mockClear();
     const state: PipelineStateType = {
       bookingRule: rule(),
       jobRunId: "job-1",
@@ -369,7 +435,7 @@ describe("createAnnounceNode", () => {
 
     await createAnnounceNode(deps())(state);
 
-    expect(sendBookingQrCodes).not.toHaveBeenCalled();
+    expect(sendQrCodesWithRetry).not.toHaveBeenCalled();
   });
 
   it("bugfix 2026-08-26 : réservation réelle en échec (ex. reserve_slot rejeté par TeamR, noCredits) — prévient le groupe WhatsApp au lieu du silence total, et propage l'erreur", async () => {
@@ -1328,7 +1394,7 @@ describe("createAnnounceNode — réservation partielle (2026-09-09)", () => {
   beforeEach(() => {
     vi.mocked(sendMessage).mockClear();
     vi.mocked(sendTelegramMessage).mockClear();
-    vi.mocked(sendBookingQrCodes).mockClear();
+    vi.mocked(sendQrCodesWithRetry).mockClear();
     vi.mocked(cancelReservation).mockReset().mockResolvedValue(undefined as never);
     vi.mocked(reserveSlot)
       .mockReset()
@@ -1437,9 +1503,10 @@ describe("createAnnounceNode — réservation partielle (2026-09-09)", () => {
   });
 
   it("n'envoie le QR d'accès que pour les courts réellement réservés", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: MATCH_DAY });
     await createAnnounceNode(deps())(partialState());
 
-    expect(sendBookingQrCodes).toHaveBeenCalledWith(expect.anything(), "group@test", [
+    expect(sendQrCodesWithRetry).toHaveBeenCalledWith(expect.anything(), "job-1", "group@test", [
       expect.objectContaining({ sessionId: "s1", court: 4 }),
     ]);
   });
@@ -2205,6 +2272,7 @@ describe("createAnnounceNode — roster définitif (spec roster vivant §4.5, CA
   });
 
   it("CA-3 : announce publie le roster définitif (créneaux, (n/cap), pied de désistement) à la place de l'annonce", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: MATCH_DAY });
     const insertedEvents: Array<Record<string, unknown>> = [];
     const result = await createAnnounceNode(deps(insertedEvents))(rosterState(false));
 
@@ -2224,7 +2292,7 @@ describe("createAnnounceNode — roster définitif (spec roster vivant §4.5, CA
     expect(result.announceMessage).toBe(text);
     const announced = insertedEvents.find((e) => (e.detail as { step?: string }).step === "announced");
     expect((announced!.detail as { message: string }).message).toBe(text);
-    expect(sendBookingQrCodes).toHaveBeenCalled();
+    expect(sendQrCodesWithRetry).toHaveBeenCalled();
   });
 
   it("réservation partielle : le roster du groupe des joueurs et sa base n'ont pas le détail « Non réservé »", async () => {
@@ -2269,8 +2337,9 @@ describe("createAnnounceNode — roster définitif (spec roster vivant §4.5, CA
   });
 
   it("B1-8 (décision du 2026-10-25) : publishRoster \"failed\" → Telegram, puis QR, annonce et fin normales", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: MATCH_DAY });
     vi.mocked(publishRoster).mockResolvedValue("failed");
-    vi.mocked(sendBookingQrCodes).mockClear();
+    vi.mocked(sendQrCodesWithRetry).mockClear();
     vi.mocked(sendTelegramMessage).mockClear();
     const insertedEvents: Array<Record<string, unknown>> = [];
 
@@ -2282,7 +2351,7 @@ describe("createAnnounceNode — roster définitif (spec roster vivant §4.5, CA
     expect(telegrams.filter((t) => t.includes("Annonce envoyée"))).toEqual([
       expect.stringContaining("(roster non envoyé, nouvel essai par le tick)"),
     ]);
-    expect(sendBookingQrCodes).toHaveBeenCalled();
+    expect(sendQrCodesWithRetry).toHaveBeenCalled();
     expect(saveRosterFinal).toHaveBeenCalled();
     expect(result.announceMessage).toContain("Pour te désister");
     const announced = insertedEvents.find((e) => (e.detail as { step?: string }).step === "announced");

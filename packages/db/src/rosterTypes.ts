@@ -18,6 +18,8 @@ export interface RosterFinal {
   /** Telle que produite par announce.ts (vide, ou préfixée de lignes vides, normalisée au rendu). */
   capacityNote: string;
 }
+/** QR d'accès pas encore envoyé le jour du match : redemandé à chaque tick jusqu'au début de son créneau. */
+export interface PendingQr { jid: string; sessionId: string; court: number; slotTime: string }
 export interface RosterOrphan { msgId: string; jid: string; expiresAt: string }
 /** Événement de vote lu dans `whatsapp_resa_events` (payload.data), dans l'ordre `created_at` puis `event_id`. */
 export interface VoteEventRow { eventId: string; eventType: string; createdAt: Date; occurredAt: Date; actorPhone: string | null; actorJid: string; actorName: string | null; selectedOptions: string[]; previousOptions: string[] }

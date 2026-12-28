@@ -72,3 +72,18 @@ En dry-run, rien n'est réservé : aucun QR n'est demandé ni envoyé.
   la clé resa-squash aussi (elle l'est déjà : elle réserve).
 - Le flux NATS de resa-squash reste en place et inchangé : les deux canaux coexistent, comme
   aujourd'hui, mais ne visent pas les mêmes groupes.
+
+## Amendement 2026-12-28 : envoi le jour du match seulement
+
+TeamR ne génère plus le QR à la réservation : plusieurs jours avant (et encore 28 h avant), il renvoie le
+lien d'une affiche « Votre QR code sera bientôt disponible ». Les QR de l'annonce et de la confirmation à J-5
+étaient donc perdus ; ceux du rappel (environ 1 h avant) partaient bien.
+
+- Les QR ne sont demandés que **le jour du match** : en pratique avec le rappel (ADR-036).
+- resa-squash distingue ce cas (`qrAvailable: false`, `reason: "QR_PENDING"`) d'une panne.
+- Un QR non **obtenu** (pas prêt, ou panne), ou bloqué par WhatsApp déconnecté, est redemandé à chaque tick jusqu'au début de son créneau. Les courts
+  restants sont dans `job_runs.qr_pending` (migration 0035) ; le lien lui-même n'est toujours jamais stocké.
+  Le tick vide la colonne avant d'envoyer : un arrêt du pod pendant un essai (ou entre le rappel et la fin de
+  l'envoi des QR) perd ces QR, préféré à une double image.
+- Un autre échec d'**envoi** n'est pas retenté (l'image a pu partir), mais signalé sur Telegram.
+- Conséquence acceptée : une règle sans rappel, réservée avant le jour du match, n'envoie plus de QR.

@@ -21,7 +21,8 @@ import {
 } from "../../planning/jokerSubstitution.js";
 import { identifyCreditHolder, refusedPlayerName, type NameCandidate } from "../../planning/creditHolder.js";
 import { formatMergedCourtSlots, mergeContiguousSlotsByCourt } from "../slotMerge.js";
-import { sendBookingQrCodes } from "../bookingQr.js";
+import { sendQrCodesWithRetry } from "../bookingQr.js";
+import { computeTargetDate } from "../../scheduler/weekKey.js";
 import { countUnbookedConfirmedPlayers, reservedBookings } from "../unbookedPlayers.js";
 import { buildAnnounceNotes, noTokenParagraph } from "../announceNotes.js";
 import { pinBestEffort } from "../pinning.js";
@@ -749,6 +750,14 @@ export function buildBookingConfirmationMessage(
   return `${header}\n\n📅 ${targetDate}\n\n${formatMergedCourtSlots(merged)}${votesSection}`;
 }
 
+const QR_HINT = "🔑 QR d'accès envoyés ici le jour du match, avec le rappel";
+
+/** Vrai si le rappel avant le match (réglages live) enverra les QR sur ce même groupe. */
+async function reminderSendsQrTo(deps: GraphDependencies, bookingRule: BookingRule, jid: string): Promise<boolean> {
+  const rule = (await getBookingRuleById(deps.db, bookingRule.id).catch(() => undefined)) ?? bookingRule;
+  return rule.enabled && rule.startReminderEnabled && rule.decisionDaysBefore > 0 && resolveConfirmationNotifyJid(rule) === jid;
+}
+
 /** Annonce des courts d'un job legacy (sans roster vivant) : envoi WhatsApp puis épinglage best-effort. */
 async function sendLegacyAnnounce(
   deps: GraphDependencies,
@@ -926,7 +935,10 @@ export function createAnnounceNode(deps: GraphDependencies) {
           noTokenNames,
         });
         const title = buildAnnounceTitle(realBooking, merged.length);
-        const courtsBlock = formatMergedCourtSlots(merged);
+        const isMatchDay = targetDate === computeTargetDate(new Date(), 0);
+        const qrByReminder = realBooking && merged.length > 0 && (await reminderSendsQrTo(deps, bookingRule, notifyJid));
+        const qrHint = qrByReminder ? `\n\n${QR_HINT}` : "";
+        const courtsBlock = `${formatMergedCourtSlots(merged)}${qrHint}`;
         // Le roster définitif porte son propre épinglage (publishRoster) : ni sendMessage ni setJobRunAnnounceInfo.
         // Son échec d'envoi ne fait pas échouer l'étape (B1-8) : Telegram, le tick republie, QR et fin normales.
         // `rosterSent` (B2-5) : renseigné seulement en mode roster ; false = le tick republiera.
@@ -968,11 +980,11 @@ export function createAnnounceNode(deps: GraphDependencies) {
           ).catch((err) => console.error(`[${bookingRule.id}] Échec envoi détail « Non réservé » au groupe test (non bloquant) :`, err));
         }
 
-        // QR d'accès au club, un par court — seulement après une réservation réelle (en
-        // dry-run il n'y a rien à ouvrir). Best-effort : l'annonce est déjà partie, un QR
-        // manquant ne doit pas transformer un succès en échec de nœud.
-        if (realBooking) {
-          await sendBookingQrCodes(deps, notifyJid, reserved);
+        // QR d'accès au club, un par court — seulement après une réservation réelle (en dry-run il
+        // n'y a rien à ouvrir) et le jour du match (TeamR ne les génère pas avant), sauf si le rappel les
+        // enverra à ce même groupe. Best-effort : l'annonce est déjà partie, un QR manquant ne doit pas transformer un succès en échec de nœud.
+        if (realBooking && isMatchDay && !qrByReminder) {
+          await sendQrCodesWithRetry(deps, jobRunId, notifyJid, reserved);
         }
 
         if (notifyJid !== bookingRule.whatsappGroupJid) {

@@ -246,6 +246,13 @@
       "when": 1792915644843,
       "tag": "0034_roster_vivant",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798468576316,
+      "tag": "0035_qr_pending",
+      "breakpoints": true
     }
   ]
 }

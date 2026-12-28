@@ -1,0 +1,1 @@
+ALTER TABLE "job_runs" ADD COLUMN "qr_pending" jsonb;

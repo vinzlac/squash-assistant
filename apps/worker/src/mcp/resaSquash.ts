@@ -234,7 +234,8 @@ export function reserveSlot(client: Client, params: ReserveSlotParams): Promise<
  * URL **éphémère** (quelques minutes, cf. `expiresAt`) servant l'image PNG du QR d'accès au
  * club pour une réservation existante. À consommer immédiatement (send_image) et jamais à
  * stocker : rappeler ce tool produit un lien neuf. `qrAvailable: false` = aucun joueur de la
- * paire n'a de token TeamR actif côté resa-squash — cas normal, pas une erreur.
+ * paire n'a de token TeamR actif côté resa-squash, ou, avec `reason: "QR_PENDING"`, TeamR n'a pas
+ * encore généré le QR (il ne le fait que peu avant le match) — cas normaux, pas des erreurs.
  */
 export function getBookingQr(
   client: Client,
@@ -242,6 +243,7 @@ export function getBookingQr(
 ): Promise<{
   found: boolean;
   qrAvailable?: boolean;
+  reason?: string;
   caption?: string;
   url?: string;
   expiresAt?: string;
